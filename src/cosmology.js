@@ -28,6 +28,7 @@ export const EPOCHS = [
     maxT: 0.00034,
     cosmicCaption: 'A blistering hot quark–photon plasma expands rapidly with acoustic ripples.',
     galaxyCaption: 'Primordial density perturbations seed the future gravitational well of this halo.',
+    nurseryCaption: 'Primordial quark–photon plasma predates heavy elements and molecular clouds.',
   },
   {
     id: 'recombination',
@@ -35,6 +36,7 @@ export const EPOCHS = [
     maxT: 0.0009,
     cosmicCaption: 'Atoms form and space turns transparent, releasing the cosmic microwave background.',
     galaxyCaption: 'Neutral hydrogen and helium decouple from light, ready to fall into dark matter wells.',
+    nurseryCaption: 'Primordial quark–photon plasma predates heavy elements and molecular clouds.',
   },
   {
     id: 'dark-ages',
@@ -42,6 +44,7 @@ export const EPOCHS = [
     maxT: 0.11,
     cosmicCaption: 'Gravity silently pulls dark matter and cooling hydrogen along an emerging web.',
     galaxyCaption: 'Cold pristine gas streams inward toward a growing dark matter sub-halo.',
+    nurseryCaption: 'Pristine neutral hydrogen cools in the dark before the first stars forge heavy elements.',
   },
   {
     id: 'cosmic-dawn',
@@ -49,6 +52,7 @@ export const EPOCHS = [
     maxT: 0.85,
     cosmicCaption: 'First massive stars ignite inside filament intersections, carving ionized bubbles.',
     galaxyCaption: 'Violent proto-galactic clumps ignite blue starbursts and begin coalescing.',
+    nurseryCaption: 'First supernovae seed the young halo with carbon, oxygen, and silicate dust grains.',
   },
   {
     id: 'early-web',
@@ -56,6 +60,7 @@ export const EPOCHS = [
     maxT: 2.0,
     cosmicCaption: 'Sheets and filaments sharpen as dwarf galaxies merge into growing nodes.',
     galaxyCaption: 'Major dwarf mergers churn tidal streams of stars and enriched supernova gas.',
+    nurseryCaption: 'First supernovae seed the young halo with carbon, oxygen, and silicate dust grains.',
   },
   {
     id: 'cosmic-noon',
@@ -63,6 +68,7 @@ export const EPOCHS = [
     maxT: 5.5,
     cosmicCaption: 'Star formation peaks across the cosmos as supermassive black holes blaze bright.',
     galaxyCaption: 'Gas settles into a turbulent rotating disk fueled by an active central quasar.',
+    nurseryCaption: 'Generations of spiral-arm stars enrich a cold giant H II molecular cloud with heavy elements.',
   },
   {
     id: 'disk-epoch',
@@ -70,6 +76,7 @@ export const EPOCHS = [
     maxT: 10.5,
     cosmicCaption: 'Dark energy begins accelerating expansion while galaxies settle into spiral arms.',
     galaxyCaption: 'A calm stellar disk weaves logarithmic spiral arms laced with dark dust lanes.',
+    nurseryCaption: 'Infalling gas flattens into a rotating protoplanetary disk as a G-type protostar ignites bipolar Herbig–Haro jets.',
   },
   {
     id: 'today',
@@ -77,6 +84,7 @@ export const EPOCHS = [
     maxT: Infinity,
     cosmicCaption: '13.8 billion years on, vast voids frame a mature web of billions of galaxies.',
     galaxyCaption: 'Mature stars orbit slowly through delicate spiral arms and active H II nurseries.',
+    nurseryCaption: 'Primordial gas clears to reveal a mature G-type solar system of sunlit planets and fine orbital rings.',
   },
 ];
 
@@ -345,4 +353,50 @@ export function formatTemperature(tempK, u) {
   }
   if (tempK >= 100) return `${Math.round(tempK).toLocaleString('en-US')} K`;
   return `${tempK.toFixed(1)} K`;
+}
+
+/**
+ * Stage-aware educational caption for the Solar Nursery zoom tier.
+ */
+export function getNurseryCaption(tGyr, epoch) {
+  if (!Number.isFinite(tGyr)) {
+    return (
+      epoch?.nurseryCaption ??
+      'Primordial gas clears to reveal a mature G-type solar system of sunlit planets and fine orbital rings.'
+    );
+  }
+  if (tGyr < 0.001) {
+    return 'Primordial quark–photon plasma predates heavy elements and molecular clouds.';
+  }
+  if (tGyr < 0.15) {
+    return 'Pristine neutral hydrogen cools in the dark before the first stars forge heavy elements.';
+  }
+  if (tGyr < 2.0) {
+    return 'First supernovae seed the young halo with carbon, oxygen, and silicate dust grains.';
+  }
+  if (tGyr < 8.4) {
+    return 'Generations of spiral-arm stars enrich a cold giant H II molecular cloud with heavy elements.';
+  }
+  if (tGyr < 9.02) {
+    return 'A cold, turbulent dusty molecular cloud core collapses under self-gravity inside the spiral arm.';
+  }
+  if (tGyr < 9.36) {
+    return 'Infalling gas flattens into a rotating protoplanetary disk as a G-type protostar ignites bipolar Herbig–Haro jets.';
+  }
+  if (tGyr < 9.95) {
+    return 'Accreting protoplanets carve concentric dark orbital dust gaps across the cooling transition disk.';
+  }
+  return 'Primordial gas clears to reveal a mature G-type solar system of sunlit planets and fine orbital rings.';
+}
+
+/**
+ * Concise stage badge label for the Solar Nursery zoom tier.
+ */
+export function getNurseryStageLabel(tGyr) {
+  if (tGyr < 2.0) return 'Primordial Gas';
+  if (tGyr < 8.4) return 'Enriched H II Cloud';
+  if (tGyr < 9.02) return 'Collapsing Cloud Core';
+  if (tGyr < 9.36) return 'Protoplanetary Disk & Jets';
+  if (tGyr < 9.95) return 'Gap-Carved Transition Disk';
+  return 'Young Planetary System';
 }
