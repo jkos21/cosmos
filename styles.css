@@ -707,6 +707,7 @@ input[type="range"]#timeline-slider {
   border-radius: 0;
   background: transparent;
   cursor: pointer;
+  touch-action: none;
 }
 
 @supports not (opacity: progress(1, 0, 100)) {
