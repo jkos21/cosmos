@@ -25,6 +25,10 @@ function gaussianRand(rng) {
   return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
 }
 
+function clamp(x, lo, hi) {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
 // Component type IDs:
 // 0 = Central bulge / bar (older Pop II stars)
 // 1 = Exponential stellar disk (general population)
@@ -199,6 +203,164 @@ export function generateGalaxySystem() {
     sPropsArr[i4 + 3] = rng();
   }
 
+  // Generate 4,400 relativistic AGN jet, radio lobe & bow-shock hotspot particles
+  const JET_COUNT = 4400;
+  const jetPosArr = new Float32Array(JET_COUNT * 4);   // sideSign, axialDist, radialNorm, azimuth
+  const jetPropsArr = new Float32Array(JET_COUNT * 4); // kind (0=spine/knots, 1=lobe, 2=hotspot), sizeScale, brightness, seed
+  const knotCenters = [0.14, 0.30, 0.49, 0.68, 0.84];
+
+  for (let i = 0; i < JET_COUNT; i++) {
+    const i4 = i * 4;
+    const sideSign = i % 2 === 0 ? 1.0 : -1.0;
+    const roll = rng();
+    let kind = 0;
+    let axialDist = 0.5;
+    let radialNorm = 0.2;
+    let sizeScale = 1.0;
+    let brightness = 1.0;
+
+    if (roll < 0.45) {
+      // Collimated X-ray/radio spine with periodic internal shock knots
+      kind = 0;
+      if (rng() < 0.52) {
+        const kc = knotCenters[Math.floor(rng() * knotCenters.length)];
+        axialDist = clamp(kc + gaussianRand(rng) * 0.032, 0.015, 0.96);
+        radialNorm = Math.pow(rng(), 1.65) * 0.42;
+        sizeScale = 0.95 + rng() * 1.15;
+        brightness = 1.05 + rng() * 1.05;
+      } else {
+        axialDist = 0.015 + Math.pow(rng(), 0.92) * 0.93;
+        radialNorm = Math.pow(rng(), 1.35) * 0.52;
+        sizeScale = 0.68 + rng() * 0.95;
+        brightness = 0.55 + rng() * 0.72;
+      }
+    } else if (roll < 0.87) {
+      // Billowing synchrotron radio lobes flaring outward around axialDist ∈ [0.45, 0.98]
+      kind = 1;
+      axialDist = 0.45 + Math.pow(rng(), 0.82) * 0.53;
+      radialNorm = clamp(0.08 + Math.pow(rng(), 0.55) * 0.92, 0.08, 1.0);
+      sizeScale = 1.25 + rng() * 1.75;
+      brightness = 0.34 + rng() * 0.52;
+    } else {
+      // Terminal bow-shock hotspots at lobe leading edges
+      kind = 2;
+      axialDist = 0.88 + Math.pow(rng(), 0.75) * 0.12;
+      radialNorm = Math.pow(rng(), 0.9) * 0.82;
+      sizeScale = 1.1 + rng() * 1.35;
+      brightness = 0.88 + rng() * 0.95;
+    }
+
+    const azimuth = rng() * Math.PI * 2;
+    jetPosArr[i4] = sideSign;
+    jetPosArr[i4 + 1] = axialDist;
+    jetPosArr[i4 + 2] = radialNorm;
+    jetPosArr[i4 + 3] = azimuth;
+
+    jetPropsArr[i4] = kind;
+    jetPropsArr[i4 + 1] = sizeScale;
+    jetPropsArr[i4 + 2] = brightness;
+    jetPropsArr[i4 + 3] = rng();
+  }
+
+  // Generate 12,000 NFW triaxial dark-matter halo & orbiting sub-halo potential well particles
+  const DM_COUNT = 12000;
+  const dmPosArr = new Float32Array(DM_COUNT * 4);   // r, theta, phi, subhaloId (0=host, 1..16=subhalos)
+  const dmPropsArr = new Float32Array(DM_COUNT * 4); // sizeScale, brightness, potentialDepth, seed
+
+  // Precompute 16 well-distributed deterministic sub-halo centers
+  const SUBHALO_COUNT = 16;
+  const subhalos = [];
+  const goldenAngle = Math.PI * (3.0 - Math.sqrt(5.0));
+  for (let s = 0; s < SUBHALO_COUNT; s++) {
+    const frac = (s + 0.5) / SUBHALO_COUNT;
+    const sr = 0.48 + Math.pow(rng(), 0.85) * 1.44;
+    const sph = Math.acos(clamp((1.0 - 2.0 * frac) * 0.82, -0.82, 0.82));
+    const sth = (s * goldenAngle + (rng() - 0.5) * 0.25 + Math.PI * 4) % (Math.PI * 2);
+    const spread = 0.075 + rng() * 0.07;
+    const sinP = Math.sin(sph);
+    subhalos.push({
+      r: sr,
+      cx: sr * sinP * Math.cos(sth),
+      cy: sr * Math.cos(sph),
+      cz: sr * sinP * Math.sin(sth),
+      spread,
+      mass: 0.65 + rng() * 0.55,
+    });
+  }
+
+  const NFW_RS = 0.42;
+  const nfwPeakDensity = (r) => {
+    const x = r / NFW_RS;
+    return (x * x) / (x * (1.0 + x) * (1.0 + x));
+  };
+  const nfwMaxP = nfwPeakDensity(NFW_RS) * 1.05;
+
+  for (let i = 0; i < DM_COUNT; i++) {
+    const i4 = i * 4;
+    if (rng() < 0.70) {
+      // Host NFW-like triaxial halo (subhaloId = 0)
+      let r = 0.5;
+      if (rng() < 0.14) {
+        // Dense cuspy inner core sample down to 0.015
+        r = 0.015 + Math.pow(rng(), 1.8) * 0.32;
+      } else {
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const cand = 0.015 + rng() * (2.3 - 0.015);
+          if (rng() * nfwMaxP <= nfwPeakDensity(cand)) {
+            r = cand;
+            break;
+          }
+          r = cand;
+        }
+      }
+      const theta = rng() * Math.PI * 2;
+      const phi = Math.acos(clamp(2.0 * rng() - 1.0, -0.9998, 0.9998));
+      // Smooth NFW potential proxy Φ(r) ∝ ln(1 + r/rs) / (r/rs), normalized to [0, 1]
+      const x = Math.max(0.03, r / NFW_RS);
+      const potentialDepth = clamp(Math.log(1.0 + x) / x, 0.0, 1.0);
+
+      dmPosArr[i4] = r;
+      dmPosArr[i4 + 1] = theta;
+      dmPosArr[i4 + 2] = phi;
+      dmPosArr[i4 + 3] = 0.0;
+
+      dmPropsArr[i4] = 0.75 + (1.0 - potentialDepth * 0.3) * rng() * 1.35;
+      dmPropsArr[i4 + 1] = 0.25 + potentialDepth * 0.65 + rng() * 0.2;
+      dmPropsArr[i4 + 2] = potentialDepth;
+      dmPropsArr[i4 + 3] = rng();
+    } else {
+      // Orbiting sub-halo potential well (subhaloId = 1..16)
+      const sid = 1 + Math.floor(rng() * SUBHALO_COUNT);
+      const sh = subhalos[sid - 1];
+      const u = Math.pow(rng(), 1.45);
+      const offR = u * sh.spread;
+      const offTh = rng() * Math.PI * 2;
+      const offPh = Math.acos(clamp(2.0 * rng() - 1.0, -1.0, 1.0));
+      const sinOp = Math.sin(offPh);
+
+      const px = sh.cx + offR * sinOp * Math.cos(offTh);
+      const py = sh.cy + offR * Math.cos(offPh);
+      const pz = sh.cz + offR * sinOp * Math.sin(offTh);
+
+      const r = clamp(Math.hypot(px, py, pz), 0.015, 2.3);
+      let theta = Math.atan2(pz, px);
+      if (theta < 0) theta += Math.PI * 2;
+      const phi = Math.acos(clamp(py / r, -0.9998, 0.9998));
+      const localDepth = clamp(1.0 - u, 0.0, 1.0);
+      const potentialDepth = clamp((0.35 + 0.65 * localDepth) * sh.mass * 0.9, 0.0, 1.0);
+
+      dmPosArr[i4] = r;
+      dmPosArr[i4 + 1] = theta;
+      dmPosArr[i4 + 2] = phi;
+      dmPosArr[i4 + 3] = sid;
+
+      dmPropsArr[i4] = 0.65 + rng() * 1.15;
+      dmPropsArr[i4 + 1] = 0.45 + localDepth * 0.65 + rng() * 0.18;
+      dmPropsArr[i4 + 2] = potentialDepth;
+      dmPropsArr[i4 + 3] = rng();
+    }
+  }
+
   return {
     starCount: STAR_COUNT,
     diskArr,
@@ -209,6 +371,14 @@ export function generateGalaxySystem() {
     sDiskArr,
     sClumpArr,
     sPropsArr,
+
+    jetCount: JET_COUNT,
+    jetPosArr,
+    jetPropsArr,
+
+    dmCount: DM_COUNT,
+    dmPosArr,
+    dmPropsArr,
   };
 }
 
