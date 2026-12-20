@@ -691,7 +691,7 @@ input[type="range"]#timeline-slider:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .hud-top-left {
     top: 14px;
     left: 16px;

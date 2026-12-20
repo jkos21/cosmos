@@ -584,15 +584,21 @@ export class UniverseRenderer {
         gl.bindVertexArray(this.nurseryPartVAO);
         gl.drawArrays(gl.POINTS, 0, this.nurseryData.particleCount);
 
-        // F4: Central G-type star photosphere & 7 sunlit 3D planets (with Saturn rings)
+        // F4: Central G-type star photosphere (additive) & 7 sunlit 3D planets (alpha-occluding)
         if (nurseryZoom > 0.15 && state.tGyr > 8.65) {
-          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           this._setNurseryUniforms(
             this.nurseryPlanetProg, this.nurseryPlanetU,
             activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0
           );
           gl.bindVertexArray(this.nurseryPlanetVAO);
-          gl.drawArrays(gl.POINTS, 0, this.nurseryData.bodyCount);
+          // Index 0 = Sun photosphere (additive so it never punches a darker circle on its corona)
+          gl.blendFunc(gl.ONE, gl.ONE);
+          gl.drawArrays(gl.POINTS, 0, 1);
+          // Indices 1..N-1 = 7 sunlit planets (alpha-blended so night sides occlude background rings/stars)
+          if (this.nurseryData.bodyCount > 1) {
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.drawArrays(gl.POINTS, 1, this.nurseryData.bodyCount - 1);
+          }
         }
       }
     }

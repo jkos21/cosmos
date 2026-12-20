@@ -827,13 +827,13 @@ const float NURSERY_GAP_4 = 0.835;
 
 vec3 evalGapSingle(float r, float g) {
   float d = r - g;
-  float w = 0.022 + 0.018 * g;
+  float w = 0.026 + 0.022 * g;
   float ad = abs(d);
-  float gm = 1.0 - smoothstep(w * 0.44, w * 1.16, ad);
-  float edge = ad - w * 1.32;
-  float rg = exp(-(edge * edge) / (w * w * 0.32));
+  float gm = 1.0 - smoothstep(w * 0.42, w * 1.18, ad);
+  float edge = ad - w * 1.34;
+  float rg = exp(-(edge * edge) / (w * w * 0.28));
   float sgn = d >= 0.0 ? 1.0 : -1.0;
-  float sh = sgn * exp(-(ad * ad) / (w * w * 1.45)) * (w * 0.50);
+  float sh = sgn * exp(-(ad * ad) / (w * w * 1.45)) * (w * 0.56);
   return vec3(gm, rg, sh);
 }
 
@@ -922,11 +922,11 @@ void main() {
   float modelScale = max(1e-6, length(u_model[0].xyz));
   float enrichEnv = smoothstep(1.5, 3.6, u_tGyr);
   float collapseProg = smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr);
-  float jetEnv = smoothstep(u_tIgnite - 0.14, u_tIgnite + 0.04, u_tGyr)
-               * (1.0 - smoothstep(u_tIgnite + 0.14, u_tGaps + 0.12, u_tGyr));
+  float jetEnv = smoothstep(u_tIgnite - 0.14, u_tIgnite + 0.03, u_tGyr)
+               * (1.0 - smoothstep(u_tIgnite + 0.09, u_tGaps - 0.02, u_tGyr));
   float gapProg = smoothstep(u_tIgnite + 0.12, u_tGaps, u_tGyr);
   float matureProg = smoothstep(u_tGaps + 0.12, u_tMature + 0.35, u_tGyr);
-  float diskRemain = 1.0 - 0.92 * matureProg;
+  float diskRemain = 1.0 - 0.985 * matureProg;
   float preCoreEnv = smoothstep(u_tCollapse - 0.45, u_tCollapse + 0.15, u_tGyr)
                    * (1.0 - smoothstep(u_tIgnite - 0.04, u_tIgnite + 0.18, u_tGyr));
   float innerVis = smoothstep(0.02, 0.24, u_nurseryZoom);
@@ -973,8 +973,8 @@ void main() {
 
     // Gap attenuation & pressure-bump brightening
     vec3 gapPost = evalGapField(rDisk);
-    float gapAtten = mix(1.0, 0.06, gapPost.x * gapProg);
-    float ridgeBoost = 1.0 + 0.65 * gapPost.y * gapProg * (1.0 - matureProg * 0.75);
+    float gapAtten = mix(1.0, 0.03, gapPost.x * gapProg);
+    float ridgeBoost = 1.0 + 0.85 * gapPost.y * gapProg * (1.0 - matureProg * 0.78);
 
     // Mature debris belts (Asteroid belt + outer Kuiper ring)
     float astMask = smoothstep(0.325, 0.352, r0) * (1.0 - smoothstep(0.398, 0.425, r0));
@@ -995,9 +995,9 @@ void main() {
     col = mix(col, diskCol, smoothstep(0.22, 0.86, collapseProg));
     col = mix(col, debrisCol, matureProg * max(astMask, kuiMask));
 
-    float innerHole = mix(1.0, smoothstep(0.028, 0.095, rDisk), smoothstep(u_tIgnite - 0.12, u_tIgnite + 0.12, u_tGyr));
-    float baseA = mix(0.011, 0.044, smoothstep(0.08, 0.92, collapseProg)) * (0.65 + 0.70 * bright);
-    baseA *= mix(0.45, 1.0, enrichEnv + preCoreEnv * 0.6);
+    float innerHole = mix(1.0, smoothstep(0.035, 0.105, rDisk), smoothstep(u_tIgnite - 0.12, u_tIgnite + 0.12, u_tGyr));
+    float baseA = mix(0.018, 0.021, smoothstep(0.08, 0.92, collapseProg)) * (0.65 + 0.65 * bright);
+    baseA *= mix(0.55, 1.0, enrichEnv + preCoreEnv * 0.55);
     float evolA = mix(diskRemain * gapAtten * ridgeBoost, max(diskRemain * gapAtten, debrisKeep), matureProg);
     alpha = baseA * evolA * innerHole * innerVis * earlyFade * zoomVis;
 
@@ -1032,25 +1032,25 @@ void main() {
 
     float poleSign = zNorm >= 0.0 ? 1.0 : -1.0;
     float axial = clamp(r0, 0.04, 1.35);
-    float coneR = (0.010 + pow(max(axial, 1e-4), 1.12) * 0.092) * (0.28 + 0.72 * seed);
-    float jetAng = theta0 + axial * 2.6 - u_timeSec * 0.85 * poleSign;
+    float coneR = (0.005 + pow(max(axial, 1e-4), 1.06) * 0.044) * (0.20 + 0.80 * seed);
+    float jetAng = theta0 + axial * 2.2 - u_timeSec * 0.65 * poleSign;
     localPos = vec3(cos(jetAng) * coneR, poleSign * axial, sin(jetAng) * coneR);
 
-    float knotWave = 0.5 + 0.5 * sin(axial * 15.5 - u_timeSec * 2.4 + aux * 6.2831);
-    float knot = 0.48 + 0.52 * knotWave * knotWave;
-    float isSpine = 1.0 - smoothstep(0.32, 0.70, seed);
-    vec3 spineCol = vec3(0.28, 0.88, 1.38);
-    vec3 shockCol = vec3(1.22, 0.28, 0.60);
-    col = mix(shockCol, spineCol, isSpine * (0.72 + 0.28 * (1.0 - knotWave)));
+    float knotWave = 0.5 + 0.5 * sin(axial * 14.0 - u_timeSec * 1.9 + aux * 6.2831);
+    float knot = 0.42 + 0.58 * knotWave * knotWave;
+    float isSpine = 1.0 - smoothstep(0.28, 0.68, seed);
+    vec3 spineCol = vec3(0.28, 0.82, 1.28);
+    vec3 shockCol = vec3(1.08, 0.28, 0.56);
+    col = mix(shockCol, spineCol, isSpine * (0.76 + 0.24 * (1.0 - knotWave)));
 
-    float axialFade = smoothstep(0.03, 0.14, axial) * (1.0 - smoothstep(0.72, 1.34, axial));
-    alpha = 0.18 * (0.6 + 0.5 * bright) * knot * axialFade * jetEnv * innerVis * earlyFade * zoomVis;
-    worldR = modelScale * (0.012 + 0.008 * sizeScale) * (0.7 + 0.6 * axial);
-    minPx = 1.1 * u_dpr;
-    maxPx = 6.2 * u_dpr;
+    float axialFade = smoothstep(0.04, 0.16, axial) * (1.0 - smoothstep(0.55, 1.28, axial));
+    alpha = 0.022 * (0.5 + 0.5 * bright) * knot * axialFade * jetEnv * innerVis * earlyFade * zoomVis;
+    worldR = modelScale * (0.018 + 0.012 * sizeScale) * (0.8 + 0.7 * axial);
+    minPx = 1.8 * u_dpr;
+    maxPx = 11.5 * u_dpr;
   } else {
     // Role 3: Outer pc-scale H II nebula specks & sibling cluster stars
-    float outerFade = mix(1.0, 0.28, smoothstep(0.45, 0.98, u_nurseryZoom));
+    float outerFade = mix(0.65, 0.48, smoothstep(0.45, 0.98, u_nurseryZoom));
     localPos = vec3(cos(theta0) * r0, zNorm, sin(theta0) * r0);
 
     bool isStar = seed > 0.72;
@@ -1178,7 +1178,7 @@ void main() {
   float igniteEnv = smoothstep(u_tIgnite - 0.16, u_tIgnite + 0.06, u_tGyr);
   float gapProg = smoothstep(u_tIgnite + 0.12, u_tGaps, u_tGyr);
   float matureProg = smoothstep(u_tGaps + 0.12, u_tMature + 0.35, u_tGyr);
-  float diskRemain = 1.0 - 0.92 * matureProg;
+  float diskRemain = 1.0 - 0.985 * matureProg;
   float innerVis = smoothstep(0.02, 0.24, u_nurseryZoom);
 
   vec3 localPos = vec3(0.0);
@@ -1219,20 +1219,22 @@ void main() {
     }
   } else if (kind < 1.5) {
     // Kind 1: Emissive outer pc-scale H II rose-magenta H-alpha and cyan-teal [O III] clouds
-    float outerFade = mix(1.0, 0.26, smoothstep(0.42, 0.98, u_nurseryZoom));
+    // Keep very delicate at galaxy scale (no blown-out white ovals!) and structured at pc/cloud scale
+    float galSoften = mix(0.18, 1.0, smoothstep(0.18, 0.82, u_nurseryZoom));
+    float matureDim = mix(1.0, 0.52, matureProg);
+    float outerFade = galSoften * matureDim;
     float slowAng = theta0 + u_timeSec * 0.004 * (seed - 0.5);
     localPos = vec3(cos(slowAng) * r0, zNorm, sin(slowAng) * r0);
 
     vec3 primCol = vec3(0.16, 0.26, 0.68);
-    vec3 haCol = vec3(1.16, 0.18, 0.46);
-    vec3 o3Col = vec3(0.12, 0.78, 0.96);
+    vec3 haCol = vec3(1.08, 0.19, 0.44);
+    vec3 o3Col = vec3(0.12, 0.72, 0.92);
     vec3 nebCol = mix(haCol, o3Col, smoothstep(0.30, 0.72, aux));
     col = mix(primCol, nebCol, enrichEnv);
 
-    float nonActiveBoost = u_isActiveNursery < 0.5 ? 1.25 : 1.0;
-    alpha = baseOp * (0.015 + 0.046 * enrichEnv) * outerFade * nonActiveBoost * earlyFade * zoomVis;
-    localRad = clamp(max(0.55, r0 * 0.30) * sizeScale, 0.35, 3.8);
-    maxPx = 185.0 * u_dpr;
+    alpha = baseOp * (0.004 + 0.011 * enrichEnv) * outerFade * earlyFade * zoomVis;
+    localRad = clamp(max(0.48, r0 * 0.24) * sizeScale, 0.30, 2.8);
+    maxPx = mix(52.0, 145.0, smoothstep(0.18, 0.85, u_nurseryZoom)) * u_dpr;
   } else if (kind < 2.5) {
     // Kind 2: Warm infrared/amber pre-stellar core glow & protoplanetary disk thermal haze
     vec3 gapPre = evalGapField(r0);
@@ -1246,28 +1248,28 @@ void main() {
     localPos = mix(a_sCloud.xyz, diskPos, smoothC);
 
     vec3 gapPost = evalGapField(rDisk);
-    float gapAtten = mix(1.0, 0.08, gapPost.x * gapProg);
+    float gapAtten = mix(1.0, 0.03, gapPost.x * gapProg);
 
-    vec3 coreWarm = vec3(1.26, 0.38, 0.12);
-    vec3 diskWarm = evalDiskBlackbody(rDisk) * 0.92;
+    vec3 coreWarm = vec3(1.18, 0.38, 0.12);
+    vec3 diskWarm = evalDiskBlackbody(rDisk) * 0.85;
     col = mix(coreWarm, diskWarm, smoothstep(0.20, 0.85, smoothC));
 
-    float preGlow = preCoreEnv * 0.082;
-    float diskGlow = smoothC * (0.048 * diskRemain * gapAtten + 0.010 * matureProg * (1.0 - smoothstep(0.18, 0.45, rDisk)));
+    float preGlow = preCoreEnv * 0.028;
+    float diskGlow = smoothC * (0.018 * diskRemain * gapAtten + 0.002 * matureProg * (1.0 - smoothstep(0.05, 0.16, rDisk)));
     alpha = baseOp * (preGlow + diskGlow) * innerVis * earlyFade * zoomVis;
-    localRad = mix(0.30, 0.12 + 0.085 * rDisk, smoothC) * sizeScale;
-    maxPx = 140.0 * u_dpr;
+    localRad = mix(0.28, 0.10 + 0.072 * rDisk, smoothC) * sizeScale;
+    maxPx = 115.0 * u_dpr;
   } else {
     // Kind 3: Central G-type protostar / main-sequence sun soft corona layers
     localPos = a_sCloud.xyz * 0.012;
-    vec3 protoCol = vec3(1.28, 0.56, 0.20);
-    vec3 sunCol = vec3(1.38, 1.12, 0.72);
+    vec3 protoCol = vec3(1.22, 0.52, 0.18);
+    vec3 sunCol = vec3(1.32, 1.05, 0.66);
     col = mix(protoCol, sunCol, igniteEnv);
 
-    float coronaEnv = clamp(preCoreEnv * 0.82 + igniteEnv * mix(1.0, 0.68, matureProg), 0.0, 1.0);
-    alpha = baseOp * 0.088 * coronaEnv * innerVis * earlyFade * zoomVis;
-    localRad = (0.052 + 0.10 * seed) * sizeScale;
-    maxPx = 135.0 * u_dpr;
+    float coronaEnv = clamp(preCoreEnv * 0.65 + igniteEnv * mix(0.85, 0.55, matureProg), 0.0, 1.0);
+    alpha = baseOp * 0.034 * coronaEnv * innerVis * earlyFade * zoomVis;
+    localRad = mix(0.048 + 0.088 * seed, 0.024 + 0.044 * seed, matureProg) * sizeScale;
+    maxPx = mix(108.0, 64.0, matureProg) * u_dpr;
   }
 
   vec4 camRelPos = u_model * vec4(localPos, 1.0);
@@ -1456,18 +1458,16 @@ void main() {
   float vis = clamp(v_visibility, 0.0, 1.0);
   if (vis < 0.005) discard;
 
-  // Central G-type star / hydrostatic protocore
+  // Central G-type star / hydrostatic protocore (drawn additively in Pass F4)
   if (v_bodyType < 0.5) {
     float r = sqrt(r2All);
-    float mu = sqrt(max(0.0, 1.0 - r2All));
-    float limb = 0.42 + 0.58 * pow(max(mu, 1e-4), 0.52);
-    float gran = 0.94 + 0.06 * sin(c.x * 16.0 + v_spinPhase) * cos(c.y * 14.0 - v_spinPhase * 0.7);
-    vec3 protoCore = vec3(1.26, 0.54, 0.18);
-    vec3 g2vSun = vec3(1.55, 1.26, 0.84);
-    vec3 photosphere = mix(protoCore, g2vSun, v_igniteProg) * limb * gran;
-    // Soft anti-aliased edge
-    float edgeA = (1.0 - smoothstep(0.86, 1.0, r)) * vis;
-    fragColor = vec4(safeHdr(photosphere), edgeA);
+    float core = exp(-r2All * 4.8);
+    float halo = pow(max(0.0, 1.0 - r), 1.65);
+    float gran = 0.95 + 0.05 * sin(c.x * 16.0 + v_spinPhase) * cos(c.y * 14.0 - v_spinPhase * 0.7);
+    vec3 protoCore = vec3(1.18, 0.48, 0.15);
+    vec3 g2vSun = vec3(1.42, 1.15, 0.74);
+    vec3 photosphere = mix(protoCore, g2vSun, v_igniteProg) * (core * 0.78 + halo * 0.42) * gran * vis;
+    fragColor = vec4(safeHdr(photosphere), vis * halo);
     return;
   }
 

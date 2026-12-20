@@ -226,7 +226,44 @@ function init() {
     activeNursery = anchor;
     targetTier = 'nursery';
     switchTransitionSec = 0.95;
-    camera.focusNursery(0.54);
+
+    // Frame the nursery disk from ~38 deg above its actual world normal so
+    // concentric dust gaps, bipolar jets, and sunlit planets never land edge-on.
+    const gx = activeGalaxy.tilt[0];
+    const gz = activeGalaxy.tilt[1];
+    const lx = anchor.localTilt[0];
+    const lz = anchor.localTilt[1];
+    const cgx = Math.cos(gx), sgx = Math.sin(gx);
+    const cgz = Math.cos(gz), sgz = Math.sin(gz);
+    const clx = Math.cos(lx), slx = Math.sin(lx);
+    const clz = Math.cos(lz), slz = Math.sin(lz);
+    // Local up [0, 1, 0] rotated by Rz(lx/lz) * Rx(lx)
+    const nlx = -slz * clx;
+    const nly = clz * clx;
+    const nlz = slx;
+    // Rotate by galaxy R = Rz(gz) * Rx(gx)
+    const nwx = cgz * nlx - sgz * cgx * nly + sgz * sgx * nlz;
+    const nwy = sgz * nlx + cgz * cgx * nly - cgz * sgx * nlz;
+    const nwz = sgx * nly + cgx * nlz;
+    // Pick camera direction ~38 deg tilted off the disk normal toward upper-right
+    const tiltRad = 0.86; // angle from disk normal (~49 deg from pole => ~41 deg above disk plane)
+    const uX = Math.abs(nwy) < 0.9 ? 0 : 1;
+    const uY = Math.abs(nwy) < 0.9 ? 1 : 0;
+    const uZ = 0;
+    let tx = uY * nwz - uZ * nwy;
+    let ty = uZ * nwx - uX * nwz;
+    let tz = uX * nwy - uY * nwx;
+    const tLen = Math.hypot(tx, ty, tz) || 1;
+    tx /= tLen; ty /= tLen; tz /= tLen;
+    const vx = nwx * Math.cos(tiltRad) + tx * Math.sin(tiltRad);
+    const vy = Math.max(0.18, Math.min(0.88, nwy * Math.cos(tiltRad) + ty * Math.sin(tiltRad)));
+    const vz = nwz * Math.cos(tiltRad) + tz * Math.sin(tiltRad);
+    const vLen = Math.hypot(vx, vy, vz) || 1;
+    const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, vy / vLen)));
+    const yaw = Math.atan2(vx / vLen, vz / vLen);
+
+    camera.targetYaw = yaw;
+    camera.focusNursery(pitch);
     for (const m of nurseryMarkerNodes) {
       m.btn.classList.toggle('is-selected', m.anchor.id === anchor.id);
     }
