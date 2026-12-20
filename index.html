@@ -36,18 +36,35 @@
           <span id="redshift-display" class="meta-item">z &gt; 10¹⁰</span>
           <span class="meta-sep" aria-hidden="true">·</span>
           <span id="temp-display" class="meta-item">10²⁷ K</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="wavelength-display" class="meta-item wavelength-badge" data-band="optical">Optical · 0.4–0.7 μm</span>
         </div>
         <p id="epoch-caption" class="epoch-caption">
           Quantum fluctuations stretch exponentially across primordial spacetime.
         </p>
       </header>
 
-      <!-- Top-right 3-way scale toggle & dynamic physical scale bar -->
+      <!-- Top-right wavelength filter, 3-way scale toggle & dynamic physical scale bar -->
       <aside class="hud-top-right">
-        <div id="scale-pill-group" class="glass-pill scale-pill-group" role="group" aria-label="Zoom scale">
-          <button id="zoom-tier-web" class="scale-pill-btn is-active" type="button" aria-pressed="true">Cosmic Web</button>
-          <button id="zoom-tier-galaxy" class="scale-pill-btn" type="button" aria-pressed="false">Galaxy</button>
-          <button id="zoom-tier-nursery" class="scale-pill-btn" type="button" aria-pressed="false">Solar Nursery</button>
+        <div class="top-right-controls">
+          <div
+            id="wavelength-toolbar"
+            class="glass-segmented"
+            role="toolbar"
+            focusgroup="toolbar wrap"
+            aria-label="Wavelength filter"
+            aria-controls="sim-canvas"
+          >
+            <button type="button" class="band-btn" data-band="optical" aria-pressed="true" title="Optical starlight &amp; dust (W or 1)">Optical</button>
+            <button type="button" class="band-btn" data-band="infrared" aria-pressed="false" title="Infrared emissive dust &amp; protostars (W or 2)">Infrared</button>
+            <button type="button" class="band-btn" data-band="xray" aria-pressed="false" title="X-Ray hot plasma &amp; Radio AGN jets (W or 3)">X-Ray / Radio</button>
+            <button type="button" class="band-btn" data-band="dark-matter" aria-pressed="false" title="Dark Matter gravitational web (W or 4)">Dark Matter</button>
+          </div>
+          <div id="scale-pill-group" class="glass-pill scale-pill-group" role="group" aria-label="Zoom scale">
+            <button id="zoom-tier-web" class="scale-pill-btn is-active" type="button" aria-pressed="true">Cosmic Web</button>
+            <button id="zoom-tier-galaxy" class="scale-pill-btn" type="button" aria-pressed="false">Galaxy</button>
+            <button id="zoom-tier-nursery" class="scale-pill-btn" type="button" aria-pressed="false">Solar Nursery</button>
+          </div>
         </div>
 
         <div class="scale-bar-wrap" aria-hidden="true">
