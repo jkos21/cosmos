@@ -88,6 +88,281 @@ export const EPOCHS = [
   },
 ];
 
+export const WAVELENGTH_BANDS = [
+  {
+    id: 'optical',
+    index: 0,
+    label: 'Optical',
+    shortLabel: 'Optical',
+    telemetry: 'Optical · 0.4–0.7 μm',
+    exposureCosmic: 1.08,
+    exposureGalaxy: 1.02,
+    exposureNursery: 1.00,
+    bloomCosmic: 0.56,
+    bloomGalaxy: 0.36,
+    bloomNursery: 0.27,
+    thresholdCosmic: 0.72,
+    thresholdGalaxy: 0.92,
+    thresholdNursery: 1.06,
+  },
+  {
+    id: 'infrared',
+    index: 1,
+    label: 'Infrared',
+    shortLabel: 'Infrared',
+    telemetry: 'Infrared · 1–28 μm',
+    exposureCosmic: 1.04,
+    exposureGalaxy: 0.94,
+    exposureNursery: 0.94,
+    bloomCosmic: 0.48,
+    bloomGalaxy: 0.32,
+    bloomNursery: 0.26,
+    thresholdCosmic: 0.78,
+    thresholdGalaxy: 0.98,
+    thresholdNursery: 1.08,
+  },
+  {
+    id: 'xray',
+    index: 2,
+    label: 'X-Ray / Radio',
+    shortLabel: 'X-Ray / Radio',
+    telemetry: 'X-Ray / Radio · keV–GHz',
+    exposureCosmic: 1.06,
+    exposureGalaxy: 0.98,
+    exposureNursery: 1.02,
+    bloomCosmic: 0.52,
+    bloomGalaxy: 0.40,
+    bloomNursery: 0.32,
+    thresholdCosmic: 0.74,
+    thresholdGalaxy: 0.88,
+    thresholdNursery: 0.98,
+  },
+  {
+    id: 'dark-matter',
+    index: 3,
+    label: 'Dark Matter',
+    shortLabel: 'Dark Matter',
+    telemetry: 'Dark Matter · NFW Φ',
+    exposureCosmic: 1.14,
+    exposureGalaxy: 1.12,
+    exposureNursery: 1.14,
+    bloomCosmic: 0.44,
+    bloomGalaxy: 0.34,
+    bloomNursery: 0.28,
+    thresholdCosmic: 0.80,
+    thresholdGalaxy: 0.90,
+    thresholdNursery: 0.96,
+  },
+];
+
+const BAND_CAPTIONS = {
+  infrared: {
+    'big-bang': {
+      cosmic: 'Redshifted thermal plasma saturates long wavelengths with near-uniform acoustic heat.',
+      galaxy: 'Primordial density ripples glow faintly in the far-infrared tail of the plasma.',
+    },
+    recombination: {
+      cosmic: 'The newly freed CMB cools toward the infrared as neutral hydrogen fills the cosmos.',
+      galaxy: 'Diffuse cooling hydrogen emits faint thermal radiation across the nascent halo.',
+    },
+    'dark-ages': {
+      cosmic: 'Cold neutral hydrogen waits in darkness while subtle infrared traces map cooling knots.',
+      galaxy: 'Trace molecular hydrogen cools primordial gas streaming into the central halo.',
+    },
+    'cosmic-dawn': {
+      cosmic: 'Heated dust around the first starbursts begins flickering across the early cosmic web.',
+      galaxy: 'Infrared pierces dense primordial shrouds to reveal buried Population III star clusters.',
+    },
+    'early-web': {
+      cosmic: 'Supernova-seeded dust lights up merging filaments in warm far-infrared emission.',
+      galaxy: 'Dust-obscured merger starbursts blaze bright where optical starlight is extinguished.',
+    },
+    'cosmic-noon': {
+      cosmic: 'Luminous infrared galaxies trace the cosmic peak of dust-enshrouded star formation.',
+      galaxy: 'Warm dust lanes turn emissive, exposing intense star formation and a buried quasar torus.',
+    },
+    'disk-epoch': {
+      cosmic: 'Spiral disks glow with PAH and thermal dust emission along calm cosmic filaments.',
+      galaxy: 'Infrared cuts straight through dark dust lanes to expose smooth spiral stellar arms.',
+    },
+    today: {
+      cosmic: 'Diffuse interstellar dust maps mature spiral disks spanning the local cosmic web.',
+      galaxy: 'Emissive dust filaments and red giant populations trace the galaxy’s true stellar mass.',
+    },
+  },
+  xray: {
+    'big-bang': {
+      cosmic: 'High-energy photons and relativistic plasma blaze continuously across keV energies.',
+      galaxy: 'Extreme thermal radiation bathes the primordial density seed in hard X-rays.',
+    },
+    recombination: {
+      cosmic: 'Recombination cools the radiation field below ionizing energies as plasma clears.',
+      galaxy: 'Residual free electrons fade rapidly as neutral hydrogen captures the plasma.',
+    },
+    'dark-ages': {
+      cosmic: 'Space falls quiet in X-rays, awaiting the first shocks, black holes, and radio jets.',
+      galaxy: 'Virial shocks are too weak yet to heat the infalling gas to X-ray temperatures.',
+    },
+    'cosmic-dawn': {
+      cosmic: 'High-mass X-ray binaries and the first accretion shocks begin ionizing surrounding gas.',
+      galaxy: 'Early supernova remnants and growing black hole seeds spark compact X-ray knots.',
+    },
+    'early-web': {
+      cosmic: 'Shock-heated gas lights up dense filament bridges and growing cluster cores.',
+      galaxy: 'Merger shocks and hot starburst winds inflate glowing X-ray halos around the core.',
+    },
+    'cosmic-noon': {
+      cosmic: 'Supermassive black holes blaze across the web with energetic radio lobes and hot halos.',
+      galaxy: 'A blazing central AGN launches relativistic bipolar radio jets above a superheated corona.',
+    },
+    'disk-epoch': {
+      cosmic: 'Million-degree intracluster medium (ICM) fills massive nodes and shock-heated filaments.',
+      galaxy: 'Synchrotron emission traces cosmic-ray electrons curving along spiral magnetic fields.',
+    },
+    today: {
+      cosmic: 'Superheated ICM halos and faint synchrotron filaments trace the hottest cosmic plasma.',
+      galaxy: 'Hot superbubbles, X-ray binaries, and faint radio spurs outline energetic stellar feedback.',
+    },
+  },
+  'dark-matter': {
+    'big-bang': {
+      cosmic: 'Collisionless dark matter decouples early, preserving the primordial density spectrum.',
+      galaxy: 'Subtle gravitational potential ripples mark where this halo will eventually collapse.',
+    },
+    recombination: {
+      cosmic: 'Unlike baryons, dark matter has already begun clumping inside subtle potential wells.',
+      galaxy: 'A shallow gravitational basin grows quietly before ordinary gas can condense inside.',
+    },
+    'dark-ages': {
+      cosmic: 'Gravity sculpts an invisible scaffolding of filaments, sheets, and voids in dark matter.',
+      galaxy: 'An NFW-profile halo gathers mass and pulls pristine hydrogen inward along dark streams.',
+    },
+    'cosmic-dawn': {
+      cosmic: 'Dense dark matter nodes anchor the web, guiding gas collapse into the first galaxies.',
+      galaxy: 'Hierarchical sub-halos merge rapidly inside the deepening primary gravitational well.',
+    },
+    'early-web': {
+      cosmic: 'Thickening dark matter filaments funnel dwarf sub-halos into massive cluster junctions.',
+      galaxy: 'Stripped tidal streams trace merging sub-halos orbiting within the host NFW potential.',
+    },
+    'cosmic-noon': {
+      cosmic: 'Deep gravitational wells peak in accretion rate, feeding the web’s brightest galaxy nodes.',
+      galaxy: 'An extended dark matter halo stabilizes the turbulent disk and its orbiting sub-halos.',
+    },
+    'disk-epoch': {
+      cosmic: 'Dark energy slows filament growth, freezing the mature dark matter cosmic web in place.',
+      galaxy: 'A smooth, flattened NFW halo envelops the spiral disk with orbiting dwarf sub-halos.',
+    },
+    today: {
+      cosmic: 'Lensing-mapped NFW halos and filaments reveal the collisionless skeleton of the universe.',
+      galaxy: 'Most of the galaxy’s mass hides in a vast dark matter halo threaded by faint sub-halos.',
+    },
+  },
+};
+
+function getBandNurseryCaption(bandId, tGyr, epoch) {
+  if (!Number.isFinite(tGyr)) {
+    return getNurseryCaption(tGyr, epoch);
+  }
+  if (bandId === 'infrared') {
+    if (tGyr < 0.001) return 'Before dust or molecules form, redshifted thermal plasma fills this region uniformly.';
+    if (tGyr < 0.15) return 'Warm neutral hydrogen emits faint thermal radiation with no dust grains yet.';
+    if (tGyr < 2.0) return 'First supernova-forged silicate and carbon grains begin glowing in mid-infrared light.';
+    if (tGyr < 8.4) return 'Warm interstellar dust and embedded protostars shine straight through the giant H II cloud.';
+    if (tGyr < 9.02) return 'A cold, collapsing molecular cloud core glows softly in far-infrared thermal dust emission.';
+    if (tGyr < 9.36) return 'Heated dust in the flattening protoplanetary disk and Herbig–Haro shocks blazes across 1–28 μm.';
+    if (tGyr < 9.95) return 'Thermal infrared reveals warm glowing dust rings separated by dark planet-carved orbital gaps.';
+    return 'Thermal infrared illuminates the cleared 7-planet solar system, asteroid belts, and warm inner worlds.';
+  }
+  if (bandId === 'xray') {
+    if (tGyr < 0.001) return 'Relativistic quark–photon plasma blazes continuously with free-free keV emission.';
+    if (tGyr < 0.15) return 'Ionized plasma fades as neutral atoms form, leaving this region quiet in X-ray and radio bands.';
+    if (tGyr < 2.0) return 'Early massive-star winds and supernova shocks carve hot, X-ray-bright plasma cavities.';
+    if (tGyr < 8.4) return 'Intense stellar winds and magnetic flares light up shocked H II gas in X-ray and radio.';
+    if (tGyr < 9.02) return 'Cold collapsing molecular gas stays X-ray dark until accretion shocks ignite inside the core.';
+    if (tGyr < 9.36) return 'Magnetospheric accretion and shocked Herbig–Haro jet knots spark keV X-rays and synchrotron radio.';
+    if (tGyr < 9.95) return 'High-energy stellar corona flares bathe the gap-carved transition disk and protoplanet envelopes.';
+    return 'A glowing solar X-ray corona and planetary magnetospheres stand out across the mature 7-planet system.';
+  }
+  if (bandId === 'dark-matter') {
+    if (tGyr < 0.001) return 'Collisionless dark matter density is nearly uniform on molecular-cloud scales in the early plasma.';
+    if (tGyr < 0.15) return 'A tenuous local dark matter stream glides silently through the cooling primordial hydrogen.';
+    if (tGyr < 2.0) return 'Radiative cooling decouples early baryonic clumps from the smoother dark matter background.';
+    if (tGyr < 8.4) return 'Collisionless dark matter streams undisturbed straight through the giant star-forming H II cloud.';
+    if (tGyr < 9.02) return 'Self-gravitating gas dominates the collapsing cloud core inside a smooth local dark matter wind.';
+    if (tGyr < 9.36) return 'The nascent protoplanetary disk and bipolar jets form deep inside a uniform dark matter tide.';
+    if (tGyr < 9.95) return 'Invisible dark matter flows unimpeded across the gap-carved transition disk without coupling to dust.';
+    return 'A subtle, collisionless dark matter halo wind drifts silently past the mature 7-planet solar system.';
+  }
+  return getNurseryCaption(tGyr, epoch);
+}
+
+/**
+ * Wavelength- and zoom-tier-aware HUD caption covering cosmic epochs and solar nursery stages.
+ */
+export function getHudCaption(state, zoomTier, bandId) {
+  const epoch = state?.epoch ?? EPOCHS[EPOCHS.length - 1];
+  const tGyr = state?.tGyr;
+  const tier = zoomTier === 'nursery' || zoomTier === 'galaxy' ? zoomTier : 'cosmic';
+  if (bandId === 'optical' || !BAND_CAPTIONS[bandId]) {
+    if (tier === 'nursery') return getNurseryCaption(tGyr, epoch);
+    if (tier === 'galaxy') return epoch.galaxyCaption;
+    return epoch.cosmicCaption;
+  }
+  if (tier === 'nursery') {
+    return getBandNurseryCaption(bandId, tGyr, epoch);
+  }
+  const byEpoch = BAND_CAPTIONS[bandId][epoch.id];
+  if (byEpoch && byEpoch[tier]) {
+    return byEpoch[tier];
+  }
+  if (tier === 'galaxy') return epoch.galaxyCaption;
+  return epoch.cosmicCaption;
+}
+
+/**
+ * Blend post-processing exposure and bloom parameters across normalized band weights
+ * and zoom regimes (Cosmic Web -> Galaxy via smoothstep around 0.5 -> Nursery).
+ */
+export function evalPostProcessParams(bandWeights, zoomFactor, nurseryZoomFactor) {
+  const z = clamp01(Number.isFinite(zoomFactor) ? zoomFactor : 0);
+  const g = smoothstep(0.32, 0.68, z);
+  const n = clamp01(Number.isFinite(nurseryZoomFactor) ? nurseryZoomFactor : 0);
+
+  let weights = [1, 0, 0, 0];
+  if (bandWeights != null && typeof bandWeights.length === 'number' && bandWeights.length >= WAVELENGTH_BANDS.length) {
+    let sum = 0;
+    const raw = WAVELENGTH_BANDS.map((_, i) => {
+      const v = bandWeights[i];
+      const clamped = Number.isFinite(v) && v > 0 ? v : 0;
+      sum += clamped;
+      return clamped;
+    });
+    if (sum > 0) {
+      weights = raw.map((v) => v / sum);
+    }
+  }
+
+  let exposure = 0;
+  let bloomStrength = 0;
+  let bloomThreshold = 0;
+
+  for (let i = 0; i < WAVELENGTH_BANDS.length; i++) {
+    const w = weights[i];
+    if (w === 0) continue;
+    const b = WAVELENGTH_BANDS[i];
+    const expCG = b.exposureCosmic + (b.exposureGalaxy - b.exposureCosmic) * g;
+    const bloomCG = b.bloomCosmic + (b.bloomGalaxy - b.bloomCosmic) * g;
+    const threshCG = b.thresholdCosmic + (b.thresholdGalaxy - b.thresholdCosmic) * g;
+
+    exposure += w * (expCG + (b.exposureNursery - expCG) * n);
+    bloomStrength += w * (bloomCG + (b.bloomNursery - bloomCG) * n);
+    bloomThreshold += w * (threshCG + (b.thresholdNursery - threshCG) * n);
+  }
+
+  return { exposure, bloomStrength, bloomThreshold };
+}
+
 // Build 2048 log-spaced scale factor lookup table for flat ΛCDM
 const TABLE_N = 2048;
 const A_MIN = 1e-7;
