@@ -5,13 +5,17 @@
 import {
   TIME_KNOTS,
   getCosmologyState,
+  getNurseryCaption,
+  getNurseryStageLabel,
   formatCosmicTime,
   formatRedshift,
   formatTemperature,
+  smoothstep,
 } from './cosmology.js';
 import { generateCosmicWeb, getGalaxyWorldPosition } from './cosmic-web.js';
 import { generateGalaxySystem, generateGalaxyLOD } from './galaxy-sim.js';
-import { OrbitZoomCamera } from './camera.js';
+import { generateNurserySystem, getNurseryWorldPosition } from './nursery-sim.js';
+import { NURSERY_DIST, OrbitZoomCamera } from './camera.js';
 import { UniverseRenderer } from './renderer.js';
 
 const BASE_TIMELINE_RATE = 1.0 / 38.0; // Full Big Bang -> Today traversal in ~38s at 1×
@@ -25,49 +29,74 @@ const PLAY_ICON = `
   <path d="M6.5 4.2a.75.75 0 0 1 1.13-.65l9 5.8a.75.75 0 0 1 0 1.3l-9 5.8A.75.75 0 0 1 6.5 15.8V4.2Z" />
 `;
 
-const SPIRAL_ICON = `
-  <circle cx="10" cy="10" r="2.2" fill="currentColor" />
-  <path d="M10 4.2c3.2 0 5.8 2.6 5.8 5.8 0 1.8-.8 3.4-2.1 4.5M10 15.8c-3.2 0-5.8-2.6-5.8-5.8 0-1.8.8-3.4 2.1-4.5"
-        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-`;
-const WEB_ICON = `
-  <circle cx="5" cy="6" r="1.7" fill="currentColor" />
-  <circle cx="15" cy="5.5" r="1.7" fill="currentColor" />
-  <circle cx="10.5" cy="14.5" r="2" fill="currentColor" />
-  <path d="M5 6l10-.5M5 6l5.5 8.5M15 5.5l-4.5 9" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
-`;
-
-function pickNiceScaleBar(distanceWorld, aVis, cssHeight, fovRad) {
-  // 1 comoving world unit ≈ 1 Mpc at aVis = 1 (and ~26 kpc for active galaxy display radius ≈ 0.56)
-  // Scale cleanly from Mpc down to kpc as camera zooms into single-galaxy regime.
-  const worldHeight = 2 * distanceWorld * Math.tan(fovRad * 0.5);
-  const pxPerWorld = cssHeight / Math.max(1e-5, worldHeight);
-
-  // Smooth transition from cosmological Mpc scale into galactic kpc scale (1 world unit ≈ 42 kpc inside galaxy)
-  const inGalaxy = distanceWorld < 5.0;
-  const targetPx = 76;
-
-  if (inGalaxy) {
-    const kpcPerWorld = 42.0; // galaxy radius ~0.56 units -> ~23.5 kpc radius (47 kpc diameter)
-    const rawKpc = (targetPx / pxPerWorld) * kpcPerWorld;
-    const steps = [1, 2, 5, 10, 20, 50, 100, 200];
-    let best = steps[0];
-    for (const s of steps) {
-      if (Math.abs(Math.log(s / rawKpc)) < Math.abs(Math.log(best / rawKpc))) best = s;
-    }
-    const barPx = Math.max(38, Math.min(120, ((best / kpcPerWorld) * pxPerWorld)));
-    return { label: `${best} kpc`, widthPx: barPx };
-  }
-
-  const mpcPerWorld = 1.0 / Math.max(0.08, aVis * 0.45 + 0.55);
-  const rawMpc = (targetPx / pxPerWorld) * mpcPerWorld;
-  const steps = [0.5, 1, 2, 5, 10, 20, 50, 100];
+function pickNearestStep(raw, steps) {
   let best = steps[0];
   for (const s of steps) {
-    if (Math.abs(Math.log(s / rawMpc)) < Math.abs(Math.log(best / rawMpc))) best = s;
+    if (Math.abs(Math.log(s / raw)) < Math.abs(Math.log(best / raw))) best = s;
   }
-  const barPx = Math.max(38, Math.min(120, ((best / mpcPerWorld) * pxPerWorld)));
-  return { label: `${best < 1 ? best.toFixed(1) : best} Mpc`, widthPx: barPx };
+  return best;
+}
+
+function pickNiceScaleBar(distanceWorld, aVis, cssHeight, fovRad) {
+  // Smooth log-interpolated physical calibration across Mpc -> kpc -> pc -> AU
+  const worldHeight = 2 * distanceWorld * Math.tan(fovRad * 0.5);
+  const pxPerWorld = cssHeight / Math.max(1e-8, worldHeight);
+  const targetPx = 76;
+  const barWorld = targetPx / pxPerWorld;
+
+  const lnDist = Math.log(Math.max(1e-8, distanceWorld));
+  const knots = [
+    [Math.log(0.0038), Math.log(0.0881)], // AU solar system regime
+    [Math.log(0.045), Math.log(380.0)],   // pc molecular cloud regime (NURSERY_CLOUD_DIST ≈ 0.042)
+    [Math.log(1.92), Math.log(42000.0)],  // kpc galaxy regime (1 world unit ≈ 42 kpc)
+    [Math.log(25.0), Math.log(1e6 / Math.max(0.08, aVis * 0.45 + 0.55))], // Mpc cosmic web regime
+  ];
+
+  let lnPcPerWorld;
+  if (lnDist <= knots[0][0]) {
+    lnPcPerWorld = knots[0][1];
+  } else if (lnDist >= knots[knots.length - 1][0]) {
+    lnPcPerWorld = knots[knots.length - 1][1];
+  } else {
+    lnPcPerWorld = knots[0][1];
+    for (let i = 0; i < knots.length - 1; i++) {
+      const [x0, y0] = knots[i];
+      const [x1, y1] = knots[i + 1];
+      if (lnDist >= x0 && lnDist <= x1) {
+        const t = (lnDist - x0) / (x1 - x0);
+        lnPcPerWorld = y0 + t * (y1 - y0);
+        break;
+      }
+    }
+  }
+
+  const rawPc = barWorld * Math.exp(lnPcPerWorld);
+  let raw;
+  let best;
+  let label;
+
+  if (rawPc >= 5e5) {
+    raw = rawPc / 1e6;
+    best = pickNearestStep(raw, [0.5, 1, 2, 5, 10, 20, 50, 100]);
+    label = `${best < 1 ? best.toFixed(1) : best} Mpc`;
+  } else if (rawPc >= 500) {
+    raw = rawPc / 1e3;
+    best = pickNearestStep(raw, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]);
+    label = `${best < 1 ? best.toFixed(1) : best} kpc`;
+  } else if (rawPc >= 0.1) {
+    raw = rawPc;
+    best = pickNearestStep(raw, [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]);
+    label = `${best < 1 ? best.toFixed(1) : best} pc`;
+  } else {
+    raw = rawPc * 206264.8;
+    best = pickNearestStep(raw, [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]);
+    const formatted =
+      best < 1 ? best.toFixed(1) : best >= 1000 ? best.toLocaleString('en-US') : best;
+    label = `${formatted} AU`;
+  }
+
+  const widthPx = Math.max(38, Math.min(120, (best / raw) * targetPx));
+  return { label, widthPx };
 }
 
 function init() {
@@ -78,8 +107,9 @@ function init() {
   const redshiftEl = document.getElementById('redshift-display');
   const tempEl = document.getElementById('temp-display');
   const captionEl = document.getElementById('epoch-caption');
-  const zoomToggle = document.getElementById('zoom-toggle');
-  const zoomToggleLabel = document.getElementById('zoom-toggle-label');
+  const zoomTierWebBtn = document.getElementById('zoom-tier-web');
+  const zoomTierGalaxyBtn = document.getElementById('zoom-tier-galaxy');
+  const zoomTierNurseryBtn = document.getElementById('zoom-tier-nursery');
   const scaleLabelEl = document.getElementById('scale-bar-label');
   const scaleLineEl = document.getElementById('scale-bar-line');
   const galaxyLabelEl = document.getElementById('galaxy-label');
@@ -89,17 +119,19 @@ function init() {
   const slider = document.getElementById('timeline-slider');
   const ticksContainer = document.getElementById('timeline-ticks');
   const markersContainer = document.getElementById('galaxy-markers');
+  const nurseryMarkersContainer = document.getElementById('nursery-markers');
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Generate procedural 3D spectral cosmic web and single-galaxy particle systems
+  // Generate procedural 3D spectral cosmic web, single-galaxy, and star-nursery particle systems
   const cosmicData = generateCosmicWeb(20261219);
   const galaxyData = generateGalaxySystem();
   const lodData = generateGalaxyLOD();
+  const nurseryData = generateNurserySystem();
 
   let renderer;
   try {
-    renderer = new UniverseRenderer(canvas, cosmicData, galaxyData, lodData);
+    renderer = new UniverseRenderer(canvas, cosmicData, galaxyData, lodData, nurseryData);
   } catch (err) {
     console.error(err);
     fallback.hidden = false;
@@ -108,17 +140,25 @@ function init() {
 
   const camera = new OrbitZoomCamera();
   let activeGalaxy = cosmicData.featuredGalaxies[0];
+  let activeNursery = nurseryData.anchors[0];
+
+  // Reusable scratch vectors to avoid per-frame allocations
+  const tmpNurseryPos = [0, 0, 0];
+  const tmpMarkerPos = [0, 0, 0];
+  const tmpGoal = [0, 0, 0];
 
   // Simulation state
   let u = prefersReducedMotion ? 0.65 : 0.0;
   let playing = !prefersReducedMotion;
   let speedIdx = 1; // 1×
   let elapsedSec = 0;
-  let isZoomedIn = false;
+  let targetTier = 'cosmic'; // 'cosmic' | 'galaxy' | 'nursery'
+  let switchTransitionSec = 0;
+  let snapNextFrame = false;
   let isDragging = false;
   let isScrubbing = false;
   let lastFrameMs = performance.now();
-  let lastZoomModeUi = null;
+  let lastZoomTierUi = null;
 
   // Build clickable epoch tick marks
   const tickButtons = TIME_KNOTS.map((knot) => {
@@ -131,6 +171,9 @@ function init() {
     btn.innerHTML = `<span class="tick-label">${knot.label}</span><span class="tick-time">${knot.shortTime}</span>`;
     btn.addEventListener('click', () => {
       u = knot.u;
+      if (camera.nurseryZoomFactor > 0.35) {
+        snapNextFrame = true;
+      }
       syncSliderFromState();
       updateHUD(getCosmologyState(u));
     });
@@ -153,9 +196,25 @@ function init() {
     return { galaxy, btn };
   });
 
+  // Build clickable projected DOM star-nursery reticles inside the active galaxy
+  const nurseryMarkerNodes = nurseryData.anchors.map((anchor, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `galaxy-marker nursery-marker${i === 0 ? ' is-primary' : ''}`;
+    btn.setAttribute('aria-label', `Zoom into ${anchor.name}, star nursery`);
+    btn.innerHTML = `<span class="marker-ring nursery-ring"></span><span class="marker-name">${anchor.name}</span>`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectAndZoomNursery(anchor);
+    });
+    nurseryMarkersContainer.appendChild(btn);
+    return { anchor, btn };
+  });
+
   function selectAndZoomGalaxy(galaxy) {
     activeGalaxy = galaxy;
-    isZoomedIn = true;
+    targetTier = 'galaxy';
+    switchTransitionSec = 0.95;
     camera.focusGalaxy(0.54);
     for (const m of markerNodes) {
       m.btn.classList.toggle('is-selected', m.galaxy.id === galaxy.id);
@@ -163,23 +222,36 @@ function init() {
     updateScaleButtonUI();
   }
 
+  function selectAndZoomNursery(anchor) {
+    activeNursery = anchor;
+    targetTier = 'nursery';
+    switchTransitionSec = 0.95;
+    camera.focusNursery(0.54);
+    for (const m of nurseryMarkerNodes) {
+      m.btn.classList.toggle('is-selected', m.anchor.id === anchor.id);
+    }
+    updateScaleButtonUI();
+  }
+
   function zoomToCosmicWeb() {
-    isZoomedIn = false;
+    targetTier = 'cosmic';
+    switchTransitionSec = 0.95;
     camera.zoomOutToWeb();
     updateScaleButtonUI();
   }
 
   function updateScaleButtonUI() {
-    const showWebBtn = camera.zoomFactor > 0.48 || isZoomedIn;
-    if (lastZoomModeUi === showWebBtn) return;
-    lastZoomModeUi = showWebBtn;
-    const svg = zoomToggle.querySelector('.pill-icon');
-    if (showWebBtn) {
-      svg.innerHTML = WEB_ICON;
-      zoomToggleLabel.textContent = 'Cosmic Web';
-    } else {
-      svg.innerHTML = SPIRAL_ICON;
-      zoomToggleLabel.textContent = 'Zoom to Galaxy';
+    const tier = camera.zoomTier;
+    if (lastZoomTierUi === tier) return;
+    lastZoomTierUi = tier;
+    const states = [
+      [zoomTierWebBtn, tier === 'cosmic'],
+      [zoomTierGalaxyBtn, tier === 'galaxy'],
+      [zoomTierNurseryBtn, tier === 'nursery'],
+    ];
+    for (const [btn, active] of states) {
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
   }
 
@@ -204,13 +276,17 @@ function init() {
     tempEl.textContent = formatTemperature(state.tCmbK, state.u);
     slider.setAttribute('aria-valuetext', `${state.epoch.name}, ${timeStr}`);
 
-    const zoomed = camera.zoomFactor > 0.45;
-    captionEl.textContent = zoomed ? state.epoch.galaxyCaption : state.epoch.cosmicCaption;
-
-    if (zoomed) {
+    const tier = camera.zoomTier;
+    if (tier === 'nursery') {
+      captionEl.textContent = getNurseryCaption(state.tGyr, state.epoch);
+      galaxyLabelEl.hidden = false;
+      galaxyLabelEl.textContent = `${activeGalaxy.name} · ${activeNursery.name} · ${getNurseryStageLabel(state.tGyr)}`;
+    } else if (tier === 'galaxy') {
+      captionEl.textContent = state.epoch.galaxyCaption;
       galaxyLabelEl.hidden = false;
       galaxyLabelEl.textContent = `${activeGalaxy.name} · ${activeGalaxy.type}`;
     } else {
+      captionEl.textContent = state.epoch.cosmicCaption;
       galaxyLabelEl.hidden = true;
     }
 
@@ -266,13 +342,47 @@ function init() {
     }
   }
 
-  // Controls event handlers
-  zoomToggle.addEventListener('click', () => {
-    if (camera.zoomFactor > 0.48 || isZoomedIn) {
-      zoomToCosmicWeb();
-    } else {
-      selectAndZoomGalaxy(activeGalaxy);
+  function updateNurseryMarkers(state) {
+    const zoom = camera.zoomFactor;
+    const nZoom = camera.nurseryZoomFactor;
+    const visEnv =
+      smoothstep(0.45, 0.72, zoom) *
+      (1.0 - smoothstep(0.18, 0.52, nZoom)) *
+      smoothstep(1.2, 2.6, state.tGyr);
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    for (const { anchor, btn } of nurseryMarkerNodes) {
+      if (visEnv < 0.02) {
+        btn.style.opacity = '0';
+        btn.style.pointerEvents = 'none';
+        continue;
+      }
+      const nPos = getNurseryWorldPosition(anchor, activeGalaxy, state, tmpMarkerPos);
+      const screen = camera.projectToScreen(nPos, w, h);
+      if (!screen || screen.y < 76 || screen.y > h - 108 || screen.x < 30 || screen.x > w - 30) {
+        btn.style.opacity = '0';
+        btn.style.pointerEvents = 'none';
+        continue;
+      }
+      btn.style.opacity = String(visEnv.toFixed(3));
+      btn.style.pointerEvents = 'auto';
+      btn.style.transform = `translate(${screen.x.toFixed(1)}px, ${screen.y.toFixed(1)}px) translate(-50%, -50%)`;
     }
+  }
+
+  // Controls event handlers
+  zoomTierWebBtn.addEventListener('click', () => {
+    zoomToCosmicWeb();
+  });
+
+  zoomTierGalaxyBtn.addEventListener('click', () => {
+    selectAndZoomGalaxy(activeGalaxy);
+  });
+
+  zoomTierNurseryBtn.addEventListener('click', () => {
+    selectAndZoomNursery(activeNursery);
   });
 
   playToggle.addEventListener('click', () => {
@@ -350,16 +460,27 @@ function init() {
       e.preventDefault();
       const clamped = Math.max(-180, Math.min(180, e.deltaY));
       camera.zoomBy(clamped * 0.0024);
-      isZoomedIn = camera.targetLogDist < Math.log(5.5);
+      if (camera.targetLogDist < Math.log(0.18)) {
+        targetTier = 'nursery';
+      } else if (camera.targetLogDist < Math.log(6.5)) {
+        targetTier = 'galaxy';
+      } else {
+        targetTier = 'cosmic';
+      }
       updateScaleButtonUI();
     },
     { passive: false }
   );
 
-  // Double-click canvas to toggle galaxy zoom
+  // Double-click canvas to step cleanly across scale tiers
   canvas.addEventListener('dblclick', () => {
-    if (camera.zoomFactor > 0.48) zoomToCosmicWeb();
-    else selectAndZoomGalaxy(activeGalaxy);
+    if (camera.zoomTier === 'cosmic') {
+      selectAndZoomGalaxy(activeGalaxy);
+    } else if (camera.zoomTier === 'galaxy') {
+      selectAndZoomNursery(activeNursery);
+    } else {
+      selectAndZoomGalaxy(activeGalaxy);
+    }
   });
 
   // Minimal keyboard shortcuts
@@ -371,10 +492,15 @@ function init() {
       playing = !playing;
       syncPlayUI();
     } else if (e.key === 'g' || e.key === 'G') {
-      if (camera.zoomFactor > 0.48 || isZoomedIn) zoomToCosmicWeb();
-      else selectAndZoomGalaxy(activeGalaxy);
-    } else if (e.key === 'Escape' && (camera.zoomFactor > 0.35 || isZoomedIn)) {
-      zoomToCosmicWeb();
+      selectAndZoomGalaxy(activeGalaxy);
+    } else if (e.key === 'n' || e.key === 'N') {
+      selectAndZoomNursery(activeNursery);
+    } else if (e.key === 'Escape') {
+      if (camera.zoomTier === 'nursery' || targetTier === 'nursery') {
+        selectAndZoomGalaxy(activeGalaxy);
+      } else if (camera.zoomTier === 'galaxy' || targetTier === 'galaxy') {
+        zoomToCosmicWeb();
+      }
     }
   });
 
@@ -414,10 +540,25 @@ function init() {
       syncSliderFromState();
     }
 
+    if (switchTransitionSec > 0) {
+      switchTransitionSec = Math.max(0, switchTransitionSec - dt);
+    }
+
     const state = getCosmologyState(u);
 
-    // Track active galaxy's cosmic position smoothly while zoomed in
-    if (camera.zoomFactor > 0.14 || isZoomedIn) {
+    // Track active galaxy or star nursery target smoothly across Cosmic Web -> Galaxy -> AU scales
+    if (targetTier === 'nursery' || camera.nurseryZoomFactor > 0.02) {
+      const gPos = getGalaxyWorldPosition(activeGalaxy, state.aVis, state.webGrowth);
+      const nPos = getNurseryWorldPosition(activeNursery, activeGalaxy, state, tmpNurseryPos);
+      const b =
+        targetTier === 'nursery'
+          ? 1.0
+          : smoothstep(0.02, 0.45, camera.nurseryZoomFactor);
+      tmpGoal[0] = gPos[0] + (nPos[0] - gPos[0]) * b;
+      tmpGoal[1] = gPos[1] + (nPos[1] - gPos[1]) * b;
+      tmpGoal[2] = gPos[2] + (nPos[2] - gPos[2]) * b;
+      camera.setGoalTarget(tmpGoal);
+    } else if (targetTier === 'galaxy' || camera.zoomFactor > 0.14) {
       const gPos = getGalaxyWorldPosition(activeGalaxy, state.aVis, state.webGrowth);
       camera.setGoalTarget(gPos);
     } else {
@@ -427,16 +568,28 @@ function init() {
     // Subtle cinematic orbit drift unless user is dragging or prefers reduced motion
     const autoDrift =
       !isDragging && !prefersReducedMotion
-        ? camera.zoomFactor > 0.45
-          ? 0.045
-          : 0.022
+        ? camera.zoomTier === 'nursery'
+          ? 0.028
+          : camera.zoomFactor > 0.45
+            ? 0.045
+            : 0.022
         : 0;
-    camera.update(dt, autoDrift);
+
+    // Snap target dead-center at AU scale so scrubbing/tick jumps never drift off the rotating arm
+    const targetSnapBlend =
+      camera.nurseryZoomFactor > 0.35 &&
+      (switchTransitionSec <= 0 || isScrubbing || snapNextFrame)
+        ? 1.0
+        : null;
+    snapNextFrame = false;
+    camera.update(dt, autoDrift, targetSnapBlend);
 
     updateScaleButtonUI();
     updateHUD(state);
     updateGalaxyMarkers(state);
-    renderer.render(camera, state, activeGalaxy, elapsedSec);
+    updateNurseryMarkers(state);
+    const animSec = prefersReducedMotion ? 0 : elapsedSec;
+    renderer.render(camera, state, activeGalaxy, activeNursery, animSec);
   }
 
   requestAnimationFrame(frame);
