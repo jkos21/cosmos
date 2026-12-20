@@ -1,0 +1,17 @@
+# Local feature & subagent git worktrees
+.worktrees/
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node / tooling / logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Local env files
+.env
+.env.*

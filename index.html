@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Cosmos — Big Bang to Today</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="viewport">
+      <canvas
+        id="sim-canvas"
+        role="img"
+        aria-label="Interactive 3D universe evolution simulator showing cosmic structure from the Big Bang to today, with seamless zoom into individual galaxies."
+      ></canvas>
+
+      <!-- Projected DOM markers for clickable galaxies in cosmic web view -->
+      <div id="galaxy-markers" class="galaxy-markers" aria-label="Featured galaxies"></div>
+
+      <!-- Subtle fallback message if WebGL2 is unavailable -->
+      <div id="webgl-fallback" class="fallback-banner" hidden>
+        <h1>WebGL2 Required</h1>
+        <p>This interactive simulation requires a browser with WebGL2 support to render cosmological structure and galaxy evolution.</p>
+      </div>
+
+      <!-- Top-left minimal telemetry -->
+      <header class="hud-top-left" aria-live="off">
+        <div id="time-display" class="time-display">10⁻³² sec</div>
+        <div class="meta-row">
+          <span id="epoch-name" class="epoch-badge">Big Bang</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="redshift-display" class="meta-item">z &gt; 10¹⁰</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="temp-display" class="meta-item">10²⁷ K</span>
+        </div>
+        <p id="epoch-caption" class="epoch-caption">
+          Quantum fluctuations stretch exponentially across primordial spacetime.
+        </p>
+      </header>
+
+      <!-- Top-right single scale toggle & dynamic physical scale bar -->
+      <aside class="hud-top-right">
+        <button id="zoom-toggle" class="glass-pill zoom-toggle" type="button">
+          <svg class="pill-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.2" fill="currentColor" />
+            <path
+              d="M10 4.2c3.2 0 5.8 2.6 5.8 5.8 0 1.8-.8 3.4-2.1 4.5M10 15.8c-3.2 0-5.8-2.6-5.8-5.8 0-1.8.8-3.4 2.1-4.5"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span id="zoom-toggle-label">Zoom to Galaxy</span>
+        </button>
+
+        <div class="scale-bar-wrap" aria-hidden="true">
+          <span id="scale-bar-label" class="scale-bar-label">50 Mpc</span>
+          <div id="scale-bar-line" class="scale-bar-line"></div>
+        </div>
+
+        <div id="galaxy-label" class="galaxy-subtitle" hidden></div>
+      </aside>
+
+      <!-- Bottom cosmic time-scale scrubber -->
+      <section class="hud-bottom" aria-label="Cosmic time scale">
+        <div class="timeline-shell">
+          <div class="controls-row">
+            <button
+              id="play-toggle"
+              class="icon-btn"
+              type="button"
+              aria-label="Pause simulation"
+              title="Play / Pause (Space)"
+            >
+              <svg id="play-icon" class="ctrl-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <rect x="5" y="4" width="3.5" height="12" rx="1" />
+                <rect x="11.5" y="4" width="3.5" height="12" rx="1" />
+              </svg>
+            </button>
+
+            <button
+              id="speed-toggle"
+              class="speed-pill"
+              type="button"
+              aria-label="Playback speed 1x. Click to change."
+              title="Change playback speed"
+            >
+              1×
+            </button>
+
+            <div class="slider-group">
+              <label for="timeline-slider" class="sr-only">Cosmic age from Big Bang to present day</label>
+              <input
+                type="range"
+                id="timeline-slider"
+                min="0"
+                max="1000"
+                step="0.5"
+                value="0"
+                aria-valuetext="Big Bang, 10⁻³² seconds"
+              />
+              <div id="timeline-ticks" class="timeline-ticks" role="group" aria-label="Cosmic epochs"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

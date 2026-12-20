@@ -1,0 +1,9 @@
+{
+  "name": "space-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive multi-scale universe evolution simulator from Big Bang to present day",
+  "scripts": {
+    "start": "python3 -m http.server 8123"
+  }
+}
