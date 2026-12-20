@@ -19,6 +19,7 @@ import { generateGalaxySystem, generateGalaxyLOD } from './galaxy-sim.js';
 import { generateNurserySystem, getNurseryWorldPosition } from './nursery-sim.js';
 import { NURSERY_DIST, OrbitZoomCamera } from './camera.js';
 import { UniverseRenderer } from './renderer.js';
+import { CosmicAudioEngine } from './audio.js';
 
 const BASE_TIMELINE_RATE = 1.0 / 38.0; // Full Big Bang -> Today traversal in ~38s at 1×
 const SPEEDS = [0.5, 1, 2];
@@ -29,6 +30,15 @@ const PAUSE_ICON = `
 `;
 const PLAY_ICON = `
   <path d="M6.5 4.2a.75.75 0 0 1 1.13-.65l9 5.8a.75.75 0 0 1 0 1.3l-9 5.8A.75.75 0 0 1 6.5 15.8V4.2Z" />
+`;
+const AUDIO_MUTED_ICON = `
+  <path d="M9.25 4.75 5.75 7.5H3.25v5h2.5l3.5 2.75V4.75Z" fill="currentColor" stroke="none" />
+  <path d="m13.25 8 3.5 4m0-4-3.5 4" />
+`;
+const AUDIO_ACTIVE_ICON = `
+  <path d="M9.25 4.75 5.75 7.5H3.25v5h2.5l3.5 2.75V4.75Z" fill="currentColor" stroke="none" />
+  <path d="M12.9 7.35a3.7 3.7 0 0 1 0 5.3" />
+  <path d="M15.15 5.25a6.65 6.65 0 0 1 0 9.5" />
 `;
 
 function pickNearestStep(raw, steps) {
@@ -123,6 +133,8 @@ function init() {
   const galaxyLabelEl = document.getElementById('galaxy-label');
   const playToggle = document.getElementById('play-toggle');
   const playIcon = document.getElementById('play-icon');
+  const audioToggle = document.getElementById('audio-toggle');
+  const audioIcon = document.getElementById('audio-icon');
   const speedToggle = document.getElementById('speed-toggle');
   const slider = document.getElementById('timeline-slider');
   const ticksContainer = document.getElementById('timeline-ticks');
@@ -147,6 +159,8 @@ function init() {
   }
 
   const camera = new OrbitZoomCamera();
+  const audio = new CosmicAudioEngine({ reducedMotion: prefersReducedMotion });
+  window.__cosmosAudio = audio;
   let activeGalaxy = cosmicData.featuredGalaxies[0];
   let activeNursery = nurseryData.anchors[0];
 
@@ -384,6 +398,20 @@ function init() {
     playToggle.setAttribute('aria-label', playing ? 'Pause simulation' : 'Play simulation');
   }
 
+  function syncAudioUI(active) {
+    if (audioToggle) {
+      audioToggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    if (audioIcon) {
+      audioIcon.innerHTML = active ? AUDIO_ACTIVE_ICON : AUDIO_MUTED_ICON;
+    }
+  }
+
+  async function toggleAudio() {
+    const active = await audio.toggle();
+    syncAudioUI(active);
+  }
+
   function syncSliderFromState() {
     const val = Math.round(u * 10000) / 10;
     slider.value = String(val);
@@ -515,6 +543,16 @@ function init() {
     syncPlayUI();
   });
 
+  if (audioToggle) {
+    audioToggle.addEventListener('click', () => {
+      toggleAudio();
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    audio.handleVisibilityChange(document.hidden);
+  });
+
   speedToggle.addEventListener('click', () => {
     speedIdx = (speedIdx + 1) % SPEEDS.length;
     const s = SPEEDS[speedIdx];
@@ -607,6 +645,10 @@ function init() {
 
   // Minimal keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      toggleAudio();
+      return;
+    }
     if (e.target === slider) return;
     if (e.code === 'Space') {
       if (
@@ -658,6 +700,37 @@ function init() {
   syncSliderFromState();
   updateScaleButtonUI();
   setWavelengthBand(0);
+
+  // Reusable audio parameter payload & previous frame trackers (zero per-frame allocations)
+  let prevLogDist = camera.logDist;
+  let prevYaw = camera.yaw;
+  let prevU = u;
+  const audioParams = {
+    u: 0,
+    tGyr: 0,
+    a: 0,
+    aVis: 0,
+    z: 0,
+    webGrowth: 0,
+    tCmbK: 0,
+    sfr: 0,
+    logDist: 0,
+    zoomFactor: 0,
+    nurseryZoomFactor: 0,
+    zoomVelocity: 0,
+    yawVelocity: 0,
+    scrubVelocity: 0,
+    bandWeights,
+    agnStrength: 0,
+    starFormation: 0,
+    tCollapse: 0,
+    tIgnite: 0,
+    tGaps: 0,
+    tMature: 0,
+    playing: false,
+    isScrubbing: false,
+    reducedMotion: prefersReducedMotion,
+  };
 
   // Animation loop with visibility pausing
   function frame(nowMs) {
@@ -753,6 +826,40 @@ function init() {
       camera.zoomFactor,
       camera.nurseryZoomFactor
     );
+
+    const zoomVelocity = Math.max(-8, Math.min(8, (camera.logDist - prevLogDist) / dt));
+    const yawVelocity = Math.max(-4, Math.min(4, (camera.yaw - prevYaw) / dt));
+    const scrubVelocity = Math.max(-4, Math.min(4, (u - prevU) / dt));
+    prevLogDist = camera.logDist;
+    prevYaw = camera.yaw;
+    prevU = u;
+
+    audioParams.u = state.u;
+    audioParams.tGyr = state.tGyr;
+    audioParams.a = state.a;
+    audioParams.aVis = state.aVis;
+    audioParams.z = state.z;
+    audioParams.webGrowth = state.webGrowth;
+    audioParams.tCmbK = state.tCmbK;
+    audioParams.sfr = state.sfr;
+    audioParams.logDist = camera.logDist;
+    audioParams.zoomFactor = camera.zoomFactor;
+    audioParams.nurseryZoomFactor = camera.nurseryZoomFactor;
+    audioParams.zoomVelocity = zoomVelocity;
+    audioParams.yawVelocity = yawVelocity;
+    audioParams.scrubVelocity = scrubVelocity;
+    audioParams.bandWeights = bandWeights;
+    audioParams.agnStrength = activeGalaxy.agnStrength;
+    audioParams.starFormation = activeGalaxy.starFormation;
+    audioParams.tCollapse = activeNursery.tCollapse;
+    audioParams.tIgnite = activeNursery.tIgnite;
+    audioParams.tGaps = activeNursery.tGaps;
+    audioParams.tMature = activeNursery.tMature;
+    audioParams.playing = playing;
+    audioParams.isScrubbing = isScrubbing;
+    audioParams.reducedMotion = prefersReducedMotion;
+    audio.update(audioParams, dt);
+
     renderer.render(camera, state, activeGalaxy, activeNursery, animSec, bandWeights, postParams);
   }
 
