@@ -1,13 +1,17 @@
 /**
  * Smooth damped 3D orbit + multi-scale logarithmic zoom camera controller.
- * Continuously spans ~4 orders of magnitude from Cosmic Web (distance ≈ 108 Mpc)
- * down into Single Galaxy scale (distance ≈ 0.55 units ≈ 25 kpc).
+ * Continuously spans ~5+ orders of magnitude from Cosmic Web (distance ≈ 128 Mpc)
+ * down through Single Galaxy (distance ≈ 1.92 units ≈ 55 kpc) and H II Molecular
+ * Cloud (0.042 units ≈ 1–2 pc) into the Solar Nursery / Planetary System (0.00085 units ≈ 1.5 AU).
+ * Uses Float64 camera-relative coordinates to eliminate float32 jitter at pc/AU scales.
  */
 
-export const MIN_DIST = 0.65;    // Close-up galaxy inspection (~22 kpc field)
-export const GALAXY_DIST = 1.92; // Default comfortable galaxy framing (~55 kpc field)
-export const COSMIC_DIST = 82.0; // Default grand cosmic web framing
-export const MAX_DIST = 128.0;   // Deepest cosmic web pullback
+export const MIN_DIST = 0.00085;          // ~1.5 AU inner solar system inspection
+export const NURSERY_DIST = 0.0055;       // ~10–20 AU default Solar Nursery / planetary system framing
+export const NURSERY_CLOUD_DIST = 0.042;  // ~1–2 pc H II molecular cloud framing
+export const GALAXY_DIST = 1.92;          // Default comfortable galaxy framing (~55 kpc field)
+export const COSMIC_DIST = 82.0;          // Default grand cosmic web framing
+export const MAX_DIST = 128.0;            // Deepest cosmic web pullback
 
 const LOG_MIN = Math.log(MIN_DIST);
 const LOG_MAX = Math.log(MAX_DIST);
@@ -146,7 +150,7 @@ function invertMat4(out, m) {
   const b11 = a22 * a33 - a23 * a32;
 
   let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
-  if (Math.abs(det) < 1e-12) return null;
+  if (Math.abs(det) < 1e-24) return null;
   det = 1.0 / det;
 
   out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
@@ -181,14 +185,22 @@ export class OrbitZoomCamera {
     this.logDist = Math.log(COSMIC_DIST);
     this.targetLogDist = this.logDist;
 
-    this.target = [0, 0, 0];
-    this.goalTarget = [0, 0, 0];
-    this.eye = [0, 0, COSMIC_DIST];
+    this.target = new Float64Array(3);
+    this.goalTarget = new Float64Array(3);
+    this.eye = new Float64Array([0, 0, COSMIC_DIST]);
 
     this.view = new Float32Array(16);
     this.proj = new Float32Array(16);
     this.viewProj = new Float32Array(16);
     this.invViewProj = new Float32Array(16);
+
+    // Camera-relative Float32 matrices (origin at eye) + stable sky-ray inverse matrix
+    this.viewRel = new Float32Array(16);
+    this.viewProjRel = new Float32Array(16);
+    this.skyInvViewProj = new Float32Array(16);
+
+    this._skyProj = new Float32Array(16);
+    this._skyViewProj = new Float32Array(16);
   }
 
   get distance() {
@@ -202,6 +214,24 @@ export class OrbitZoomCamera {
     const d = this.distance;
     const t = (Math.log(24.0) - Math.log(d)) / (Math.log(24.0) - Math.log(0.95));
     return clamp(t, 0, 1);
+  }
+
+  /**
+   * Normalized nursery zoom factor: 0.0 = galaxy scale (>= 0.38), 1.0 = nursery/system (<= 0.022).
+   */
+  get nurseryZoomFactor() {
+    const t = (Math.log(0.38) - Math.log(this.distance)) / (Math.log(0.38) - Math.log(0.022));
+    return clamp(t, 0, 1);
+  }
+
+  /**
+   * Active zoom scale tier: 'nursery' | 'galaxy' | 'cosmic'.
+   */
+  get zoomTier() {
+    const d = this.distance;
+    if (d < 0.18) return 'nursery';
+    if (d < 6.5) return 'galaxy';
+    return 'cosmic';
   }
 
   orbitBy(dx, dy) {
@@ -220,9 +250,17 @@ export class OrbitZoomCamera {
     this.targetPitch = clamp(tiltPitch, -1.1, 1.1);
   }
 
+  focusNursery(tiltPitch = 0.54) {
+    const aspectScale = Math.max(1.0, 1.28 / Math.max(0.65, this.aspect));
+    this.targetLogDist = Math.log(NURSERY_DIST * aspectScale);
+    this.targetPitch = clamp(tiltPitch, -1.1, 1.1);
+  }
+
   zoomOutToWeb() {
     this.targetLogDist = Math.log(COSMIC_DIST);
-    this.goalTarget = [0, 0, 0];
+    this.goalTarget[0] = 0;
+    this.goalTarget[1] = 0;
+    this.goalTarget[2] = 0;
   }
 
   setGoalTarget(pos) {
@@ -231,9 +269,12 @@ export class OrbitZoomCamera {
     this.goalTarget[2] = pos[2];
   }
 
-  update(dt, autoDriftSpeed = 0) {
+  update(dt, autoDriftSpeed = 0, targetSnapBlend = null) {
     const damp = 1.0 - Math.exp(-dt * 6.5);
-    const targetDamp = 1.0 - Math.exp(-dt * 7.8);
+    const targetDamp =
+      typeof targetSnapBlend === 'number'
+        ? clamp(targetSnapBlend, 0, 1)
+        : 1.0 - Math.exp(-dt * 7.8);
 
     this.targetYaw += autoDriftSpeed * dt;
 
@@ -251,31 +292,50 @@ export class OrbitZoomCamera {
     const cy = Math.cos(this.yaw);
     const sy = Math.sin(this.yaw);
 
-    this.eye[0] = this.target[0] + d * cp * sy;
-    this.eye[1] = this.target[1] + d * sp;
-    this.eye[2] = this.target[2] + d * cp * cy;
+    // Spherical offset computed in Float64 before deriving eye
+    const offX = d * cp * sy;
+    const offY = d * sp;
+    const offZ = d * cp * cy;
 
-    const near = Math.max(0.01, d * 0.015);
-    const far = Math.max(260, d * 6.5);
+    this.eye[0] = this.target[0] + offX;
+    this.eye[1] = this.target[1] + offY;
+    this.eye[2] = this.target[2] + offZ;
+
+    const near = Math.max(1e-6, d * 0.012);
+    const far = Math.max(260.0, d * 6.5);
 
     perspective(this.proj, this.fovRad, this.aspect, near, far);
     lookAt(this.view, this.eye, this.target, [0, 1, 0]);
     multiplyMat4(this.viewProj, this.proj, this.view);
     invertMat4(this.invViewProj, this.viewProj);
+
+    // Rotation-only camera-relative view matrix using Float64 eye->target direction
+    const dx = this.target[0] - this.eye[0];
+    const dy = this.target[1] - this.eye[1];
+    const dz = this.target[2] - this.eye[2];
+    const dirLen = Math.hypot(dx, dy, dz) || 1;
+    lookAt(this.viewRel, [0, 0, 0], [dx / dirLen, dy / dirLen, dz / dirLen], [0, 1, 0]);
+    multiplyMat4(this.viewProjRel, this.proj, this.viewRel);
+
+    // Well-conditioned sky ray unprojection matrix (immune to tiny near planes at AU scale)
+    perspective(this._skyProj, this.fovRad, this.aspect, 0.1, 100.0);
+    multiplyMat4(this._skyViewProj, this._skyProj, this.viewRel);
+    invertMat4(this.skyInvViewProj, this._skyViewProj);
   }
 
   /**
-   * Project world point to CSS screen coordinates (or null if behind camera).
+   * Project world point to CSS screen coordinates (or null if behind camera)
+   * using Float64 camera-relative offset + viewProjRel for jitter-free pc/AU projection.
    */
   projectToScreen(worldPos, width, height) {
-    const m = this.viewProj;
-    const x = worldPos[0];
-    const y = worldPos[1];
-    const z = worldPos[2];
-    const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
-    const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
-    const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
-    if (cw <= 0.05) return null;
+    const rx = worldPos[0] - this.eye[0];
+    const ry = worldPos[1] - this.eye[1];
+    const rz = worldPos[2] - this.eye[2];
+    const m = this.viewProjRel;
+    const cx = m[0] * rx + m[4] * ry + m[8] * rz + m[12];
+    const cy = m[1] * rx + m[5] * ry + m[9] * rz + m[13];
+    const cw = m[3] * rx + m[7] * ry + m[11] * rz + m[15];
+    if (cw <= 1e-6) return null;
     const ndcX = cx / cw;
     const ndcY = cy / cw;
     if (ndcX < -1.08 || ndcX > 1.08 || ndcY < -1.08 || ndcY > 1.08) return null;

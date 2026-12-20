@@ -369,8 +369,14 @@ void main() {
   float r2 = dot(c, c);
   if (r2 > 1.0) discard;
   float fall = exp(-r2 * 3.1) * (1.0 - r2);
-  float a = fall * v_alpha;
-  fragColor = vec4(v_color * a, a);
+  vec3 safeCol = vec3(
+    !(v_color.r >= 0.0) ? 0.0 : min(v_color.r, 4.0),
+    !(v_color.g >= 0.0) ? 0.0 : min(v_color.g, 4.0),
+    !(v_color.b >= 0.0) ? 0.0 : min(v_color.b, 4.0)
+  );
+  float safeAlpha = !(v_alpha >= 0.0) ? 0.0 : clamp(v_alpha, 0.0, 1.0);
+  float a = fall * safeAlpha;
+  fragColor = vec4(safeCol * a, a);
 }
 `;
 
@@ -503,6 +509,7 @@ uniform float u_dpr;
 uniform float u_u;
 uniform float u_tGyr;
 uniform float u_zoom;
+uniform float u_nurseryZoom;
 uniform float u_aspectHeight;
 
 uniform float u_armCount;
@@ -548,7 +555,7 @@ void main() {
   vec4 worldPos = u_model * vec4(evolved.xyz, 1.0);
   gl_Position = u_viewProj * worldPos;
 
-  float dist = max(0.02, length(worldPos.xyz - u_camPos));
+  float dist = max(1e-4, length(worldPos.xyz - u_camPos));
   float armPeak = evolved.w;
 
   // Smooth fade-in as camera approaches galaxy scale (still faintly shimmering at cosmic distance)
@@ -609,6 +616,7 @@ void main() {
   col = mix(col, vec3(0.45, 0.78, 1.42), protoGlow * 0.65 + mergerBurst * 0.22);
 
   alpha *= existence * zoomVis * mix(0.6, 1.0, smoothstep(0.5, 1.0, u_zoom));
+  alpha *= mix(1.0, 0.62 * smoothstep(0.004, 0.035, dist), u_nurseryZoom);
 
   // Crisp pinpoint star scaling (prevents overlapping giant blobs!)
   float basePx = (sizeScale * ptMul * 1.15) * (u_aspectHeight * 0.0022) / max(0.18, dist);
@@ -638,6 +646,7 @@ uniform float u_dpr;
 uniform float u_u;
 uniform float u_tGyr;
 uniform float u_zoom;
+uniform float u_nurseryZoom;
 uniform float u_aspectHeight;
 uniform float u_mode; // 0 = dust lanes (alpha blend), 1 = emissive nebulae (additive)
 
@@ -723,6 +732,8 @@ void main() {
     worldRad = (0.058 + 0.035 * agnPeak) * sizeScale;
   }
 
+  alpha *= mix(1.0, 0.26, u_nurseryZoom);
+
   float px = (worldRad * u_aspectHeight * 0.82) / max(0.08, dist);
   gl_PointSize = clamp(px * u_dpr, 4.0 * u_dpr, 110.0 * u_dpr);
 
@@ -742,7 +753,13 @@ void main() {
   float r2 = dot(c, c);
   if (r2 > 1.0) discard;
   float fall = exp(-r2 * 2.8) * (1.0 - r2);
-  fragColor = vec4(v_color, fall * v_alpha);
+  vec3 safeCol = vec3(
+    !(v_color.r >= 0.0) ? 0.0 : min(v_color.r, 4.0),
+    !(v_color.g >= 0.0) ? 0.0 : min(v_color.g, 4.0),
+    !(v_color.b >= 0.0) ? 0.0 : min(v_color.b, 4.0)
+  );
+  float safeAlpha = !(v_alpha >= 0.0) ? 0.0 : clamp(v_alpha, 0.0, 1.0);
+  fragColor = vec4(safeCol, fall * safeAlpha);
 }
 `;
 
@@ -795,6 +812,771 @@ void main() {
 
   v_color = col;
   v_alpha = 0.26 * a_props.z * form * u_fade;
+}
+`;
+
+/**
+ * Shared GLSL helpers for stateless GPU star-nursery & protoplanetary disk evolution.
+ */
+const NURSERY_COMMON_GLSL = `
+const float NURSERY_GAP_0 = 0.235;
+const float NURSERY_GAP_1 = 0.315;
+const float NURSERY_GAP_2 = 0.465;
+const float NURSERY_GAP_3 = 0.640;
+const float NURSERY_GAP_4 = 0.835;
+
+vec3 evalGapSingle(float r, float g) {
+  float d = r - g;
+  float w = 0.026 + 0.022 * g;
+  float ad = abs(d);
+  float gm = 1.0 - smoothstep(w * 0.42, w * 1.18, ad);
+  float edge = ad - w * 1.34;
+  float rg = exp(-(edge * edge) / (w * w * 0.28));
+  float sgn = d >= 0.0 ? 1.0 : -1.0;
+  float sh = sgn * exp(-(ad * ad) / (w * w * 1.45)) * (w * 0.56);
+  return vec3(gm, rg, sh);
+}
+
+// Returns vec3(gapMask, pressureRidgeBoost, radialShift)
+vec3 evalGapField(float r) {
+  vec3 g0 = evalGapSingle(r, NURSERY_GAP_0);
+  vec3 g1 = evalGapSingle(r, NURSERY_GAP_1);
+  vec3 g2 = evalGapSingle(r, NURSERY_GAP_2);
+  vec3 g3 = evalGapSingle(r, NURSERY_GAP_3);
+  vec3 g4 = evalGapSingle(r, NURSERY_GAP_4);
+  float mask = max(max(max(g0.x, g1.x), max(g2.x, g3.x)), g4.x);
+  float ridge = max(max(max(g0.y, g1.y), max(g2.y, g3.y)), g4.y);
+  float shift = g0.z + g1.z + g2.z + g3.z + g4.z;
+  return vec3(mask, ridge, shift);
+}
+
+// Radial blackbody color gradient for the protoplanetary accretion disk
+vec3 evalDiskBlackbody(float r) {
+  vec3 innerRim = vec3(1.48, 1.24, 0.84);
+  vec3 midAmber = vec3(1.22, 0.56, 0.19);
+  vec3 outerRose = vec3(0.46, 0.27, 0.44);
+  vec3 c = mix(innerRim, midAmber, smoothstep(0.06, 0.36, r));
+  c = mix(c, outerRose, smoothstep(0.42, 0.96, r));
+  return c;
+}
+`;
+
+/**
+ * Star Nursery & Protoplanetary Disk 42,000-particle shader.
+ * role 0: collapsing cloud core -> flared Keplerian disk -> gap-carved rings -> debris belts
+ * role 1: ultra-fine concentric orbital trace rings
+ * role 2: bipolar Herbig-Haro jets along +Y / -Y poles
+ * role 3: outer pc-scale H II nebula specks & sibling cluster stars
+ */
+export const NURSERY_PARTICLE_VS = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 a_nOrbit; // rNorm, theta0, zNorm, role
+layout(location = 1) in vec4 a_nCloud; // cloudX, cloudY, cloudZ, streamPhase
+layout(location = 2) in vec4 a_nProps; // sizeScale, brightness, seed, aux
+
+uniform mat4 u_viewProj;
+uniform mat4 u_viewRel;
+uniform mat4 u_model;
+uniform float u_dpr;
+uniform float u_u;
+uniform float u_tGyr;
+uniform float u_timeSec;
+uniform float u_zoom;
+uniform float u_nurseryZoom;
+uniform float u_aspectHeight;
+uniform float u_tCollapse;
+uniform float u_tIgnite;
+uniform float u_tGaps;
+uniform float u_tMature;
+uniform float u_isActiveNursery;
+
+out vec3 v_color;
+out float v_alpha;
+
+${NURSERY_COMMON_GLSL}
+
+void main() {
+  float r0 = a_nOrbit.x;
+  float theta0 = a_nOrbit.y;
+  float zNorm = a_nOrbit.z;
+  float role = a_nOrbit.w;
+
+  float streamPhase = a_nCloud.w;
+  float sizeScale = a_nProps.x;
+  float bright = a_nProps.y;
+  float seed = a_nProps.z;
+  float aux = a_nProps.w;
+
+  // Fade out for Big Bang / CMB domination
+  float earlyFade = smoothstep(0.06, 0.14, u_u);
+  float zoomVis = smoothstep(0.24, 0.52, u_zoom);
+  if (earlyFade < 0.005 || zoomVis < 0.005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  float modelScale = max(1e-6, length(u_model[0].xyz));
+  float enrichEnv = smoothstep(1.5, 3.6, u_tGyr);
+  float collapseProg = smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr);
+  float jetEnv = smoothstep(u_tIgnite - 0.14, u_tIgnite + 0.03, u_tGyr)
+               * (1.0 - smoothstep(u_tIgnite + 0.09, u_tGaps - 0.02, u_tGyr));
+  float gapProg = smoothstep(u_tIgnite + 0.12, u_tGaps, u_tGyr);
+  float matureProg = smoothstep(u_tGaps + 0.12, u_tMature + 0.35, u_tGyr);
+  float diskRemain = 1.0 - 0.985 * matureProg;
+  float preCoreEnv = smoothstep(u_tCollapse - 0.45, u_tCollapse + 0.15, u_tGyr)
+                   * (1.0 - smoothstep(u_tIgnite - 0.04, u_tIgnite + 0.18, u_tGyr));
+  float innerVis = smoothstep(0.02, 0.24, u_nurseryZoom);
+
+  vec3 localPos = vec3(0.0);
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+  float worldR = 0.000018;
+  float minPx = 0.95 * u_dpr;
+  float maxPx = 4.6 * u_dpr;
+
+  if (role < 0.5) {
+    // Role 0: Collapsing cloud core -> flared Keplerian disk -> gap-carved rings -> debris belts
+    if (u_isActiveNursery < 0.5 || innerVis < 0.005) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      v_color = vec3(0.0);
+      v_alpha = 0.0;
+      return;
+    }
+
+    vec3 gapPre = evalGapField(r0);
+    float rDisk = max(0.02, r0 + gapPre.z * gapProg);
+    float thetaDisk = theta0 + (0.45 / pow(max(0.04, rDisk), 1.35)) * ((u_tGyr - 8.5) * 4.5 + u_timeSec * 0.045);
+    float flareH = 0.035 + 0.11 * pow(max(rDisk, 1e-4), 1.25);
+    vec3 diskPos = vec3(cos(thetaDisk) * rDisk, zNorm * flareH, sin(thetaDisk) * rDisk);
+
+    // Curved angular-momentum-conserving streamline from cloud envelope to disk plane
+    float localCollapse = clamp(smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr + (0.5 - r0) * 0.16), 0.0, 1.0);
+    float smoothC = localCollapse * localCollapse * (3.0 - 2.0 * localCollapse);
+    float swirlAng = (1.0 - smoothC) * (1.8 + streamPhase * 2.4) * smoothstep(u_tCollapse - 0.75, u_tCollapse + 0.15, u_tGyr);
+    float cSw = cos(swirlAng);
+    float sSw = sin(swirlAng);
+    vec3 cloudP = a_nCloud.xyz;
+    cloudP.xz = vec2(cloudP.x * cSw - cloudP.z * sSw, cloudP.x * sSw + cloudP.z * cSw);
+    float turb = 1.0 - smoothC;
+    cloudP += vec3(
+      sin(u_timeSec * 0.22 + streamPhase * 6.2831 + a_nCloud.y * 2.5),
+      cos(u_timeSec * 0.18 + streamPhase * 4.7124 + a_nCloud.x * 2.1),
+      sin(u_timeSec * 0.20 + streamPhase * 5.3 + a_nCloud.z * 2.3)
+    ) * 0.055 * turb;
+
+    localPos = mix(cloudP, diskPos, smoothC);
+
+    // Gap attenuation & pressure-bump brightening
+    vec3 gapPost = evalGapField(rDisk);
+    float gapAtten = mix(1.0, 0.03, gapPost.x * gapProg);
+    float ridgeBoost = 1.0 + 0.85 * gapPost.y * gapProg * (1.0 - matureProg * 0.78);
+
+    // Mature debris belts (Asteroid belt + outer Kuiper ring)
+    float astMask = smoothstep(0.325, 0.352, r0) * (1.0 - smoothstep(0.398, 0.425, r0));
+    float kuiMask = smoothstep(0.855, 0.885, r0) * (1.0 - smoothstep(1.06, 1.13, r0));
+    float debrisKeep = max(astMask * 0.62, kuiMask * 0.72);
+
+    // Colors across epochs
+    vec3 primCol = vec3(0.24, 0.34, 0.86);
+    vec3 cloudCol = mix(vec3(0.76, 0.28, 0.44), vec3(0.24, 0.56, 0.76), seed);
+    vec3 coreCol = mix(vec3(1.22, 0.46, 0.15), vec3(0.54, 0.24, 0.30), clamp(r0 * 1.1, 0.0, 1.0));
+    vec3 diskCol = evalDiskBlackbody(rDisk) * mix(1.0, 1.24, gapPost.y * gapProg);
+    vec3 astCol = vec3(0.72, 0.62, 0.50);
+    vec3 kuiCol = vec3(0.50, 0.72, 0.98);
+    vec3 debrisCol = mix(astCol, kuiCol, smoothstep(0.55, 0.85, r0));
+
+    col = mix(primCol, cloudCol, enrichEnv);
+    col = mix(col, coreCol, preCoreEnv * 0.82);
+    col = mix(col, diskCol, smoothstep(0.22, 0.86, collapseProg));
+    col = mix(col, debrisCol, matureProg * max(astMask, kuiMask));
+
+    float innerHole = mix(1.0, smoothstep(0.035, 0.105, rDisk), smoothstep(u_tIgnite - 0.12, u_tIgnite + 0.12, u_tGyr));
+    float baseA = mix(0.018, 0.021, smoothstep(0.08, 0.92, collapseProg)) * (0.65 + 0.65 * bright);
+    baseA *= mix(0.55, 1.0, enrichEnv + preCoreEnv * 0.55);
+    float evolA = mix(diskRemain * gapAtten * ridgeBoost, max(diskRemain * gapAtten, debrisKeep), matureProg);
+    alpha = baseA * evolA * innerHole * innerVis * earlyFade * zoomVis;
+
+    worldR = modelScale * mix(0.011, 0.0052, smoothC) * (0.55 + 0.65 * sizeScale);
+    maxPx = mix(5.8, 3.6, smoothC) * u_dpr;
+  } else if (role < 1.5) {
+    // Role 1: Ultra-fine concentric orbital trace rings
+    float ringEnv = smoothstep(u_tGaps - 0.05, u_tMature, u_tGyr) * smoothstep(0.05, 0.28, u_nurseryZoom);
+    if (u_isActiveNursery < 0.5 || ringEnv < 0.005) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      v_color = vec3(0.0);
+      v_alpha = 0.0;
+      return;
+    }
+
+    localPos = vec3(cos(theta0) * r0, 0.0, sin(theta0) * r0);
+    col = mix(vec3(0.76, 0.72, 0.64), vec3(0.56, 0.74, 0.96), smoothstep(0.22, 0.86, r0));
+    alpha = 0.088 * (0.65 + 0.35 * bright) * ringEnv * earlyFade * zoomVis;
+    worldR = modelScale * 0.0018;
+    minPx = 1.0 * u_dpr;
+    maxPx = 1.9 * u_dpr;
+  } else if (role < 2.5) {
+    // Role 2: Bipolar Herbig-Haro jets along +Y and -Y poles
+    if (u_isActiveNursery < 0.5 || jetEnv < 0.005 || innerVis < 0.005) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      v_color = vec3(0.0);
+      v_alpha = 0.0;
+      return;
+    }
+
+    float poleSign = zNorm >= 0.0 ? 1.0 : -1.0;
+    float axial = clamp(r0, 0.04, 1.35);
+    float coneR = (0.005 + pow(max(axial, 1e-4), 1.06) * 0.044) * (0.20 + 0.80 * seed);
+    float jetAng = theta0 + axial * 2.2 - u_timeSec * 0.65 * poleSign;
+    localPos = vec3(cos(jetAng) * coneR, poleSign * axial, sin(jetAng) * coneR);
+
+    float knotWave = 0.5 + 0.5 * sin(axial * 14.0 - u_timeSec * 1.9 + aux * 6.2831);
+    float knot = 0.42 + 0.58 * knotWave * knotWave;
+    float isSpine = 1.0 - smoothstep(0.28, 0.68, seed);
+    vec3 spineCol = vec3(0.28, 0.82, 1.28);
+    vec3 shockCol = vec3(1.08, 0.28, 0.56);
+    col = mix(shockCol, spineCol, isSpine * (0.76 + 0.24 * (1.0 - knotWave)));
+
+    float axialFade = smoothstep(0.04, 0.16, axial) * (1.0 - smoothstep(0.55, 1.28, axial));
+    alpha = 0.022 * (0.5 + 0.5 * bright) * knot * axialFade * jetEnv * innerVis * earlyFade * zoomVis;
+    worldR = modelScale * (0.018 + 0.012 * sizeScale) * (0.8 + 0.7 * axial);
+    minPx = 1.8 * u_dpr;
+    maxPx = 11.5 * u_dpr;
+  } else {
+    // Role 3: Outer pc-scale H II nebula specks & sibling cluster stars
+    float outerFade = mix(0.65, 0.48, smoothstep(0.45, 0.98, u_nurseryZoom));
+    localPos = vec3(cos(theta0) * r0, zNorm, sin(theta0) * r0);
+
+    bool isStar = seed > 0.72;
+    if (isStar) {
+      vec3 primStar = vec3(0.42, 0.58, 1.15);
+      vec3 sibStar = mix(vec3(0.72, 0.86, 1.32), vec3(1.18, 0.98, 0.76), clamp(aux, 0.0, 1.0));
+      col = mix(primStar, sibStar, enrichEnv);
+      alpha = (0.04 + 0.14 * enrichEnv) * (0.55 + 0.65 * bright) * outerFade * earlyFade * zoomVis;
+      worldR = modelScale * 0.018 * (0.6 + 0.6 * sizeScale);
+      minPx = 0.95 * u_dpr;
+      maxPx = 3.8 * u_dpr;
+    } else {
+      vec3 primNeb = vec3(0.20, 0.30, 0.78);
+      vec3 haCol = vec3(1.15, 0.22, 0.48);
+      vec3 o3Col = vec3(0.14, 0.76, 0.94);
+      col = mix(primNeb, mix(haCol, o3Col, smoothstep(0.32, 0.72, aux)), enrichEnv);
+      alpha = (0.010 + 0.032 * enrichEnv) * (0.6 + 0.5 * bright) * outerFade * earlyFade * zoomVis;
+      worldR = modelScale * 0.055 * (0.7 + 0.7 * sizeScale);
+      minPx = 1.2 * u_dpr;
+      maxPx = 7.5 * u_dpr;
+    }
+    alpha *= mix(0.42, 1.0, u_isActiveNursery);
+  }
+
+  vec4 camRelPos = u_model * vec4(localPos, 1.0);
+  vec4 clip = u_viewProj * camRelPos;
+  gl_Position = clip;
+
+  if (alpha < 0.002 || clip.w <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  float dist = max(1e-4, length(camRelPos.xyz));
+  float px = (worldR * u_aspectHeight * 2.15) / dist;
+  gl_PointSize = clamp(px, minPx, maxPx);
+
+  v_color = col;
+  v_alpha = alpha;
+}
+`;
+
+/**
+ * Star Nursery Volumetric Dust & Gas Splat Shader.
+ * u_mode = 0.0 (DUST_SPLAT_FS): kind 0 dark Bok-globule pillars & disk midplane dust lane
+ * u_mode = 1.0 (SOFT_SPLAT_FS): kind 1 outer H II clouds, kind 2 warm core/disk haze, kind 3 star corona
+ */
+export const NURSERY_SPLAT_VS = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 a_sPos;   // rNorm, theta0, zNorm, kind
+layout(location = 1) in vec4 a_sCloud; // cloudX, cloudY, cloudZ, phase
+layout(location = 2) in vec4 a_sProps; // sizeScale, opacity, seed, aux
+
+uniform mat4 u_viewProj;
+uniform mat4 u_viewRel;
+uniform mat4 u_model;
+uniform float u_dpr;
+uniform float u_u;
+uniform float u_tGyr;
+uniform float u_timeSec;
+uniform float u_zoom;
+uniform float u_nurseryZoom;
+uniform float u_aspectHeight;
+uniform float u_tCollapse;
+uniform float u_tIgnite;
+uniform float u_tGaps;
+uniform float u_tMature;
+uniform float u_isActiveNursery;
+uniform float u_mode; // 0 = absorptive dust, 1 = emissive gas/glow
+
+out vec3 v_color;
+out float v_alpha;
+
+${NURSERY_COMMON_GLSL}
+
+void main() {
+  float r0 = a_sPos.x;
+  float theta0 = a_sPos.y;
+  float zNorm = a_sPos.z;
+  float kind = a_sPos.w;
+
+  bool isDust = kind < 0.5;
+  if ((u_mode < 0.5 && !isDust) || (u_mode > 0.5 && isDust)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  // For non-active nursery reticles, draw only outer emissive H II clouds (kind 1)
+  if (u_isActiveNursery < 0.5 && (kind < 0.5 || kind > 1.5)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  float earlyFade = smoothstep(0.06, 0.14, u_u);
+  float zoomVis = smoothstep(0.24, 0.54, u_zoom);
+  if (earlyFade < 0.005 || zoomVis < 0.005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  float sizeScale = a_sProps.x;
+  float baseOp = a_sProps.y;
+  float seed = a_sProps.z;
+  float aux = a_sProps.w;
+  float phase = a_sCloud.w;
+
+  float modelScale = max(1e-6, length(u_model[0].xyz));
+  float enrichEnv = smoothstep(1.5, 3.6, u_tGyr);
+  float collapseProg = smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr);
+  float preCoreEnv = smoothstep(u_tCollapse - 0.50, u_tCollapse + 0.12, u_tGyr)
+                   * (1.0 - smoothstep(u_tIgnite - 0.02, u_tIgnite + 0.22, u_tGyr));
+  float igniteEnv = smoothstep(u_tIgnite - 0.16, u_tIgnite + 0.06, u_tGyr);
+  float gapProg = smoothstep(u_tIgnite + 0.12, u_tGaps, u_tGyr);
+  float matureProg = smoothstep(u_tGaps + 0.12, u_tMature + 0.35, u_tGyr);
+  float diskRemain = 1.0 - 0.985 * matureProg;
+  float innerVis = smoothstep(0.02, 0.24, u_nurseryZoom);
+
+  vec3 localPos = vec3(0.0);
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+  float localRad = 0.12;
+  float minPx = 3.0 * u_dpr;
+  float maxPx = 150.0 * u_dpr;
+
+  if (kind < 0.5) {
+    // Kind 0: Dark Bok-globule pillars (aux < 0.5) & disk midplane dust lane (aux >= 0.5)
+    if (aux < 0.5) {
+      float pillarDrift = 0.04 * sin(u_timeSec * 0.14 + phase * 6.2831);
+      float pull = mix(1.0, 0.78, collapseProg * 0.5);
+      localPos = a_sCloud.xyz * pull + vec3(pillarDrift, 0.0, -pillarDrift * 0.7);
+      col = vec3(0.014, 0.008, 0.006);
+      float pillarFade = mix(0.95, 0.36, matureProg) * mix(1.0, 0.32, smoothstep(0.55, 1.0, u_nurseryZoom));
+      alpha = baseOp * 0.62 * enrichEnv * pillarFade * earlyFade * zoomVis;
+      localRad = (0.34 + 0.26 * seed) * sizeScale;
+      maxPx = 165.0 * u_dpr;
+    } else {
+      vec3 gapPre = evalGapField(r0);
+      float rDisk = max(0.04, r0 + gapPre.z * gapProg);
+      float thetaDisk = theta0 + (0.45 / pow(max(0.04, rDisk), 1.35)) * ((u_tGyr - 8.5) * 4.5 + u_timeSec * 0.045);
+      float flareH = 0.025 + 0.08 * pow(max(rDisk, 1e-4), 1.25);
+      vec3 diskPos = vec3(cos(thetaDisk) * rDisk, zNorm * flareH, sin(thetaDisk) * rDisk);
+
+      float localCollapse = clamp(smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr + (0.5 - r0) * 0.14), 0.0, 1.0);
+      float smoothC = localCollapse * localCollapse * (3.0 - 2.0 * localCollapse);
+      localPos = mix(a_sCloud.xyz, diskPos, smoothC);
+
+      vec3 gapPost = evalGapField(rDisk);
+      float gapAtten = mix(1.0, 0.10, gapPost.x * gapProg);
+      col = vec3(0.018, 0.009, 0.005);
+      alpha = baseOp * 0.40 * smoothC * diskRemain * gapAtten * innerVis * earlyFade * zoomVis;
+      localRad = mix(0.28, 0.095 + 0.06 * rDisk, smoothC) * sizeScale;
+      maxPx = 115.0 * u_dpr;
+    }
+  } else if (kind < 1.5) {
+    // Kind 1: Emissive outer pc-scale H II rose-magenta H-alpha and cyan-teal [O III] clouds
+    // Keep very delicate at galaxy scale (no blown-out white ovals!) and structured at pc/cloud scale
+    float galSoften = mix(0.18, 1.0, smoothstep(0.18, 0.82, u_nurseryZoom));
+    float matureDim = mix(1.0, 0.52, matureProg);
+    float outerFade = galSoften * matureDim;
+    float slowAng = theta0 + u_timeSec * 0.004 * (seed - 0.5);
+    localPos = vec3(cos(slowAng) * r0, zNorm, sin(slowAng) * r0);
+
+    vec3 primCol = vec3(0.16, 0.26, 0.68);
+    vec3 haCol = vec3(1.08, 0.19, 0.44);
+    vec3 o3Col = vec3(0.12, 0.72, 0.92);
+    vec3 nebCol = mix(haCol, o3Col, smoothstep(0.30, 0.72, aux));
+    col = mix(primCol, nebCol, enrichEnv);
+
+    alpha = baseOp * (0.004 + 0.011 * enrichEnv) * outerFade * earlyFade * zoomVis;
+    localRad = clamp(max(0.48, r0 * 0.24) * sizeScale, 0.30, 2.8);
+    maxPx = mix(52.0, 145.0, smoothstep(0.18, 0.85, u_nurseryZoom)) * u_dpr;
+  } else if (kind < 2.5) {
+    // Kind 2: Warm infrared/amber pre-stellar core glow & protoplanetary disk thermal haze
+    vec3 gapPre = evalGapField(r0);
+    float rDisk = max(0.03, r0 + gapPre.z * gapProg);
+    float thetaDisk = theta0 + (0.45 / pow(max(0.04, rDisk), 1.35)) * ((u_tGyr - 8.5) * 4.5 + u_timeSec * 0.045);
+    float flareH = 0.03 + 0.095 * pow(max(rDisk, 1e-4), 1.25);
+    vec3 diskPos = vec3(cos(thetaDisk) * rDisk, zNorm * flareH, sin(thetaDisk) * rDisk);
+
+    float localCollapse = clamp(smoothstep(u_tCollapse - 0.55, u_tIgnite + 0.06, u_tGyr + (0.5 - r0) * 0.16), 0.0, 1.0);
+    float smoothC = localCollapse * localCollapse * (3.0 - 2.0 * localCollapse);
+    localPos = mix(a_sCloud.xyz, diskPos, smoothC);
+
+    vec3 gapPost = evalGapField(rDisk);
+    float gapAtten = mix(1.0, 0.03, gapPost.x * gapProg);
+
+    vec3 coreWarm = vec3(1.18, 0.38, 0.12);
+    vec3 diskWarm = evalDiskBlackbody(rDisk) * 0.85;
+    col = mix(coreWarm, diskWarm, smoothstep(0.20, 0.85, smoothC));
+
+    float preGlow = preCoreEnv * 0.028;
+    float diskGlow = smoothC * (0.018 * diskRemain * gapAtten + 0.002 * matureProg * (1.0 - smoothstep(0.05, 0.16, rDisk)));
+    alpha = baseOp * (preGlow + diskGlow) * innerVis * earlyFade * zoomVis;
+    localRad = mix(0.28, 0.10 + 0.072 * rDisk, smoothC) * sizeScale;
+    maxPx = 115.0 * u_dpr;
+  } else {
+    // Kind 3: Central G-type protostar / main-sequence sun soft corona layers
+    localPos = a_sCloud.xyz * 0.012;
+    vec3 protoCol = vec3(1.22, 0.52, 0.18);
+    vec3 sunCol = vec3(1.32, 1.05, 0.66);
+    col = mix(protoCol, sunCol, igniteEnv);
+
+    float coronaEnv = clamp(preCoreEnv * 0.65 + igniteEnv * mix(0.85, 0.55, matureProg), 0.0, 1.0);
+    alpha = baseOp * 0.034 * coronaEnv * innerVis * earlyFade * zoomVis;
+    localRad = mix(0.048 + 0.088 * seed, 0.024 + 0.044 * seed, matureProg) * sizeScale;
+    maxPx = mix(108.0, 64.0, matureProg) * u_dpr;
+  }
+
+  vec4 camRelPos = u_model * vec4(localPos, 1.0);
+  vec4 clip = u_viewProj * camRelPos;
+  gl_Position = clip;
+
+  if (alpha < 0.0015 || clip.w <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+
+  float dist = max(1e-4, length(camRelPos.xyz));
+  float worldRad = localRad * modelScale;
+  float px = (worldRad * u_aspectHeight * 2.15) / dist;
+  gl_PointSize = clamp(px, minPx, maxPx);
+
+  v_color = col;
+  v_alpha = clamp(alpha, 0.0, 1.0);
+}
+`;
+
+/**
+ * Central G-type star photosphere & 7 sunlit 3D planets (with tilted Saturn rings + planet shadow).
+ */
+export const NURSERY_PLANET_VS = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 a_bOrbit; // rNorm, theta0, orbitSpeed, inclination
+layout(location = 1) in vec4 a_bStyle; // radiusScale, hasRing, atmoStrength, bodyType
+layout(location = 2) in vec4 a_bColor; // colR, colG, colB, bandContrast
+
+uniform mat4 u_viewProj;
+uniform mat4 u_viewRel;
+uniform mat4 u_model;
+uniform float u_dpr;
+uniform float u_u;
+uniform float u_tGyr;
+uniform float u_timeSec;
+uniform float u_zoom;
+uniform float u_nurseryZoom;
+uniform float u_aspectHeight;
+uniform float u_tCollapse;
+uniform float u_tIgnite;
+uniform float u_tGaps;
+uniform float u_tMature;
+uniform float u_isActiveNursery;
+
+out vec3 v_color;
+out float v_bandContrast;
+out float v_hasRing;
+out float v_atmoStrength;
+out float v_bodyType;
+out vec3 v_lightDirView;
+out vec3 v_diskUpView;
+out float v_visibility;
+out float v_igniteProg;
+out float v_spinPhase;
+
+void main() {
+  float rOrb = a_bOrbit.x;
+  float theta0 = a_bOrbit.y;
+  float orbSpd = a_bOrbit.z;
+  float incl = a_bOrbit.w;
+
+  float radiusScale = a_bStyle.x;
+  float hasRing = a_bStyle.y;
+  float atmoStrength = a_bStyle.z;
+  float bodyType = a_bStyle.w;
+
+  bool isStar = bodyType < 0.5;
+  float nVis = smoothstep(0.15, 0.28, u_nurseryZoom) * u_isActiveNursery;
+  float igniteProg = smoothstep(u_tIgnite - 0.14, u_tIgnite + 0.08, u_tGyr);
+  float starVis = smoothstep(8.66, 8.92, u_tGyr) * nVis;
+  float planetVis = smoothstep(u_tIgnite + 0.12, u_tGaps + 0.05, u_tGyr) * nVis;
+  float vis = isStar ? starVis : planetVis;
+
+  if (vis < 0.005) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_color = vec3(0.0);
+    v_bandContrast = 0.0;
+    v_hasRing = 0.0;
+    v_atmoStrength = 0.0;
+    v_bodyType = bodyType;
+    v_lightDirView = vec3(0.0, 0.0, 1.0);
+    v_diskUpView = vec3(0.0, 1.0, 0.0);
+    v_visibility = 0.0;
+    v_igniteProg = 0.0;
+    v_spinPhase = 0.0;
+    return;
+  }
+
+  vec3 pLocal = vec3(0.0);
+  if (!isStar) {
+    float ang = theta0 + orbSpd * (u_timeSec * 0.18 + (u_tGyr - 9.0) * 1.65);
+    pLocal = vec3(
+      cos(ang) * rOrb,
+      sin(ang) * sin(incl) * rOrb,
+      sin(ang) * cos(incl) * rOrb
+    );
+  }
+
+  vec3 starCamRel = (u_model * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vec3 bodyCamRel = (u_model * vec4(pLocal, 1.0)).xyz;
+  vec4 clip = u_viewProj * vec4(bodyCamRel, 1.0);
+  gl_Position = clip;
+
+  if (clip.w <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_visibility = 0.0;
+    return;
+  }
+
+  vec3 toStar = starCamRel - bodyCamRel;
+  float toStarLen = length(toStar);
+  vec3 lightDirWorld = toStarLen > 1e-7 ? (toStar / toStarLen) : vec3(0.0, 0.0, 1.0);
+  vec3 lightDirView = (u_viewRel * vec4(lightDirWorld, 0.0)).xyz;
+  float ldLen = length(lightDirView);
+  v_lightDirView = ldLen > 1e-6 ? (lightDirView / ldLen) : vec3(0.0, 0.0, 1.0);
+
+  // Give Saturn a subtle axial obliquity (~22 deg) so rings show dramatic 3D perspective
+  vec3 localUp = hasRing > 0.5 ? normalize(vec3(0.28, 0.92, 0.27)) : vec3(0.0, 1.0, 0.0);
+  vec3 upWorld = (u_model * vec4(localUp, 0.0)).xyz;
+  float upWLen = length(upWorld);
+  vec3 upView = (u_viewRel * vec4(upWLen > 1e-7 ? (upWorld / upWLen) : vec3(0.0, 1.0, 0.0), 0.0)).xyz;
+  float uvLen = length(upView);
+  v_diskUpView = uvLen > 1e-6 ? (upView / uvLen) : vec3(0.0, 1.0, 0.0);
+
+  float modelScale = max(1e-6, length(u_model[0].xyz));
+  float dist = max(1e-4, length(bodyCamRel));
+
+  // Accept radiusScale either in disk-normalized units (< 0.15) or relative multiplier (>= 0.15)
+  float bodyLocalRad = radiusScale < 0.15 ? radiusScale : radiusScale * 0.014;
+  float worldRad = bodyLocalRad * modelScale;
+  float px = (worldRad * u_aspectHeight * 2.24) / dist;
+
+  float spherePx = isStar
+    ? clamp(px, 6.0 * u_dpr, 96.0 * u_dpr)
+    : clamp(px, 3.6 * u_dpr, 64.0 * u_dpr);
+  gl_PointSize = hasRing > 0.5 ? spherePx * 2.35 : spherePx;
+
+  v_color = a_bColor.rgb;
+  v_bandContrast = a_bColor.w;
+  v_hasRing = hasRing;
+  v_atmoStrength = atmoStrength;
+  v_bodyType = bodyType;
+  v_visibility = vis;
+  v_igniteProg = igniteProg;
+  v_spinPhase = u_timeSec * (isStar ? 0.05 : 0.22) + theta0 * 3.1;
+}
+`;
+
+export const NURSERY_PLANET_FS = `#version 300 es
+precision highp float;
+
+in vec3 v_color;
+in float v_bandContrast;
+in float v_hasRing;
+in float v_atmoStrength;
+in float v_bodyType;
+in vec3 v_lightDirView;
+in vec3 v_diskUpView;
+in float v_visibility;
+in float v_igniteProg;
+in float v_spinPhase;
+
+out vec4 fragColor;
+
+vec3 safeHdr(vec3 c) {
+  return vec3(
+    !(c.r >= 0.0) ? 0.0 : min(c.r, 3.5),
+    !(c.g >= 0.0) ? 0.0 : min(c.g, 3.5),
+    !(c.b >= 0.0) ? 0.0 : min(c.b, 3.5)
+  );
+}
+
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2All = dot(c, c);
+  if (r2All > 1.0) discard;
+
+  float vis = clamp(v_visibility, 0.0, 1.0);
+  if (vis < 0.005) discard;
+
+  // Central G-type star / hydrostatic protocore (drawn additively in Pass F4)
+  if (v_bodyType < 0.5) {
+    float r = sqrt(r2All);
+    float core = exp(-r2All * 4.8);
+    float halo = pow(max(0.0, 1.0 - r), 1.65);
+    float gran = 0.95 + 0.05 * sin(c.x * 16.0 + v_spinPhase) * cos(c.y * 14.0 - v_spinPhase * 0.7);
+    vec3 protoCore = vec3(1.18, 0.48, 0.15);
+    vec3 g2vSun = vec3(1.42, 1.15, 0.74);
+    vec3 photosphere = mix(protoCore, g2vSun, v_igniteProg) * (core * 0.78 + halo * 0.42) * gran * vis;
+    fragColor = vec4(safeHdr(photosphere), vis * halo);
+    return;
+  }
+
+  float rPlanet = v_hasRing > 0.5 ? (1.0 / 2.35) : 1.0;
+  vec2 sc = c / rPlanet;
+  float r2 = dot(sc, sc);
+  float rS = sqrt(r2);
+  bool onPlanet = rS <= 1.0;
+
+  vec3 L = length(v_lightDirView) > 1e-6 ? normalize(v_lightDirView) : vec3(0.0, 0.0, 1.0);
+  vec3 Nring = length(v_diskUpView) > 1e-6 ? normalize(v_diskUpView) : vec3(0.0, 1.0, 0.0);
+
+  // Evaluate planet sphere shading
+  vec3 planetCol = vec3(0.0);
+  float planetA = 0.0;
+  float zSphere = -10.0;
+
+  if (onPlanet) {
+    zSphere = sqrt(max(0.0, rPlanet * rPlanet - dot(c, c)));
+    // Flip gl_PointCoord.y (0 top, 1 bottom) into view-space +Y up
+    vec3 N = normalize(vec3(sc.x, -sc.y, sqrt(max(0.0, 1.0 - r2))));
+    float lat = dot(N, Nring);
+    vec3 baseCol = max(vec3(0.0), v_color);
+
+    if (v_bodyType > 1.5) {
+      // Gas / ice giant latitudinal zonal bands
+      float b1 = sin(lat * 18.0 + sin(lat * 6.5) * 0.65);
+      float b2 = sin(lat * 40.0 + v_spinPhase * 0.25);
+      float pattern = (0.68 * b1 + 0.32 * b2) * clamp(v_bandContrast, 0.0, 1.0);
+      vec3 lightBand = baseCol * 1.18 + vec3(0.06, 0.04, 0.02);
+      vec3 darkBand = baseCol * 0.72;
+      baseCol = mix(darkBand, lightBand, 0.5 + 0.5 * pattern);
+    } else {
+      // Rocky planet subtle continents/oceans or dusty terrain variation
+      float n1 = sin(N.x * 7.5 + v_spinPhase + sin(N.y * 5.2) * 1.4) * cos(N.z * 6.8 - v_spinPhase * 0.4);
+      float n2 = cos(N.y * 13.0 + N.x * 9.0) * 0.5 + 0.5;
+      float isEarthLike = smoothstep(1.08, 1.35, baseCol.b / max(0.05, baseCol.r));
+      vec3 landCol = vec3(0.28, 0.42, 0.24);
+      vec3 cloudCol = vec3(0.86, 0.90, 0.95);
+      vec3 earthVar = mix(baseCol, landCol, smoothstep(0.18, 0.52, n1) * 0.65);
+      earthVar = mix(earthVar, cloudCol, smoothstep(0.62, 0.88, n2 * 0.7 + n1 * 0.3) * 0.48);
+      vec3 dryVar = baseCol * (0.86 + 0.28 * clamp(0.5 + 0.5 * n1, 0.0, 1.0));
+      baseCol = mix(dryVar, earthVar, isEarthLike);
+    }
+
+    float ndl = dot(N, L);
+    float diff = smoothstep(-0.08, 0.88, ndl);
+    vec3 lit = baseCol * (0.035 + 1.12 * diff);
+
+    // Subtle sunlit atmospheric Fresnel limb glow
+    float fres = pow(max(0.0, 1.0 - max(0.0, N.z)), 3.2);
+    float atmoMask = fres * smoothstep(-0.18, 0.55, ndl) * clamp(v_atmoStrength, 0.0, 1.5);
+    vec3 atmoTint = mix(vec3(0.45, 0.72, 1.15), baseCol * 1.25, 0.45);
+    lit += atmoTint * atmoMask * 0.72;
+
+    planetCol = safeHdr(lit);
+    planetA = (1.0 - smoothstep(0.90, 1.0, rS)) * vis;
+  }
+
+  // Evaluate tilted concentric rings (Saturn analog)
+  vec3 ringCol = vec3(0.0);
+  float ringA = 0.0;
+  float zRing = -10.0;
+  bool onRing = false;
+
+  if (v_hasRing > 0.5) {
+    float edgeOnFade = smoothstep(0.02, 0.09, abs(Nring.z));
+    float nzSafe = abs(Nring.z) > 0.02 ? Nring.z : (Nring.z >= 0.0 ? 0.02 : -0.02);
+    zRing = -(c.x * Nring.x - c.y * Nring.y) / nzSafe;
+    vec3 ringPt = vec3(c.x, -c.y, zRing);
+    float rRing = length(ringPt);
+
+    if (rRing >= 0.54 && rRing <= 0.96 && edgeOnFade > 0.005) {
+      onRing = true;
+      float outerFade = (1.0 - smoothstep(0.92, 0.96, rRing)) * smoothstep(0.54, 0.58, rRing);
+      // Crisp Cassini-like division + subtle Encke gap
+      float cassini = 1.0 - (1.0 - smoothstep(0.012, 0.032, abs(rRing - 0.785))) * 0.88;
+      float encke = 1.0 - (1.0 - smoothstep(0.005, 0.013, abs(rRing - 0.905))) * 0.52;
+      float band = 0.76 + 0.16 * sin(rRing * 82.0) + 0.08 * sin(rRing * 170.0);
+      vec3 icyCol = mix(vec3(0.84, 0.76, 0.62), vec3(0.68, 0.64, 0.58), smoothstep(0.62, 0.92, rRing));
+
+      // Planet shadow falling across the back of the ring
+      float tL = dot(ringPt, L);
+      vec3 perp = ringPt - L * tL;
+      float ringShadow = tL < 0.0 ? smoothstep(rPlanet * 0.90, rPlanet * 1.05, length(perp)) : 1.0;
+
+      ringCol = safeHdr(icyCol * band * (0.06 + 1.08 * ringShadow));
+      ringA = clamp(outerFade * cassini * encke * edgeOnFade * 0.78 * vis, 0.0, 0.92);
+    }
+  }
+
+  // Exact front/back depth ordering between ring plane and planet sphere
+  if (onRing && onPlanet) {
+    if (zRing > zSphere) {
+      // Front ring over planet
+      vec3 compCol = mix(planetCol, ringCol, ringA);
+      fragColor = vec4(safeHdr(compCol), max(planetA, ringA));
+    } else {
+      // Planet sphere occludes back ring
+      vec3 compCol = mix(ringCol, planetCol, planetA);
+      fragColor = vec4(safeHdr(compCol), max(planetA, ringA));
+    }
+  } else if (onPlanet) {
+    fragColor = vec4(planetCol, planetA);
+  } else if (onRing) {
+    fragColor = vec4(ringCol, ringA);
+  } else {
+    discard;
+  }
 }
 `;
 
