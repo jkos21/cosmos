@@ -14,6 +14,8 @@ import {
   GALAXY_SPLAT_VS,
   DUST_SPLAT_FS,
   GALAXY_LOD_VS,
+  GALAXY_JET_VS,
+  GALAXY_DM_VS,
   NURSERY_PARTICLE_VS,
   NURSERY_SPLAT_VS,
   NURSERY_PLANET_VS,
@@ -25,6 +27,8 @@ import {
 import { getGalaxyWorldPosition } from './cosmic-web.js';
 import { getNurseryWorldPosition } from './nursery-sim.js';
 import { buildModelMatrix } from './camera.js';
+
+export const DEFAULT_BAND = new Float32Array([1, 0, 0, 0]);
 
 function compileShader(gl, type, source) {
   const sh = gl.createShader(type);
@@ -129,6 +133,7 @@ export class UniverseRenderer {
     this.galCamRel = new Float64Array(3);
     this.nurseryCamRel = new Float64Array(3);
     this.nurseryWorldPos = new Float64Array(3);
+    this._bandBuf = new Float32Array([1, 0, 0, 0]);
     this._initPrograms();
     this._initGeometry();
     this.resize(window.innerWidth, window.innerHeight);
@@ -139,25 +144,25 @@ export class UniverseRenderer {
 
     this.bgProg = createProgram(gl, QUAD_VS, BACKGROUND_FS);
     this.bgU = getUniforms(gl, this.bgProg, [
-      'u_invViewProj', 'u_resolution', 'u_u', 'u_timeSec', 'u_zoom',
+      'u_invViewProj', 'u_resolution', 'u_u', 'u_timeSec', 'u_zoom', 'u_nurseryZoom', 'u_band',
     ]);
 
     this.webProg = createProgram(gl, COSMIC_WEB_VS, PARTICLE_FS);
     this.webU = getUniforms(gl, this.webProg, [
       'u_viewProj', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
-      'u_aVis', 'u_webGrowth', 'u_zoom', 'u_aspectHeight',
+      'u_aVis', 'u_webGrowth', 'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight',
     ]);
 
     this.gasProg = createProgram(gl, COSMIC_GAS_VS, SOFT_SPLAT_FS);
     this.gasU = getUniforms(gl, this.gasProg, [
       'u_viewProj', 'u_camPos', 'u_dpr', 'u_u',
-      'u_aVis', 'u_webGrowth', 'u_zoom', 'u_aspectHeight',
+      'u_aVis', 'u_webGrowth', 'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight',
     ]);
 
     this.galStarProg = createProgram(gl, GALAXY_STAR_VS, PARTICLE_FS);
     this.galStarU = getUniforms(gl, this.galStarProg, [
       'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
-      'u_zoom', 'u_nurseryZoom', 'u_aspectHeight', 'u_armCount', 'u_spiralTight',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight', 'u_armCount', 'u_spiralTight',
       'u_barStrength', 'u_ellipticity', 'u_starFormation',
       'u_diskTint', 'u_bulgeTint', 'u_agnStrength',
     ]);
@@ -165,7 +170,7 @@ export class UniverseRenderer {
     this.galSplatAddProg = createProgram(gl, GALAXY_SPLAT_VS, SOFT_SPLAT_FS);
     this.galSplatAddU = getUniforms(gl, this.galSplatAddProg, [
       'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
-      'u_zoom', 'u_nurseryZoom', 'u_aspectHeight', 'u_mode', 'u_armCount', 'u_spiralTight',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight', 'u_mode', 'u_armCount', 'u_spiralTight',
       'u_barStrength', 'u_ellipticity', 'u_starFormation',
       'u_diskTint', 'u_bulgeTint', 'u_agnStrength',
     ]);
@@ -173,21 +178,33 @@ export class UniverseRenderer {
     this.galDustProg = createProgram(gl, GALAXY_SPLAT_VS, DUST_SPLAT_FS);
     this.galDustU = getUniforms(gl, this.galDustProg, [
       'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
-      'u_zoom', 'u_nurseryZoom', 'u_aspectHeight', 'u_mode', 'u_armCount', 'u_spiralTight',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight', 'u_mode', 'u_armCount', 'u_spiralTight',
       'u_barStrength', 'u_ellipticity', 'u_starFormation',
       'u_diskTint', 'u_bulgeTint', 'u_agnStrength',
     ]);
 
+    this.galJetProg = createProgram(gl, GALAXY_JET_VS, SOFT_SPLAT_FS);
+    this.galJetU = getUniforms(gl, this.galJetProg, [
+      'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight', 'u_agnStrength',
+    ]);
+
+    this.galDmProg = createProgram(gl, GALAXY_DM_VS, PARTICLE_FS);
+    this.galDmU = getUniforms(gl, this.galDmProg, [
+      'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight',
+    ]);
+
     this.lodProg = createProgram(gl, GALAXY_LOD_VS, PARTICLE_FS);
     this.lodU = getUniforms(gl, this.lodProg, [
-      'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_tGyr',
-      'u_aspectHeight', 'u_fade', 'u_diskTint', 'u_bulgeTint',
+      'u_viewProj', 'u_model', 'u_camPos', 'u_dpr', 'u_u', 'u_tGyr',
+      'u_aspectHeight', 'u_fade', 'u_nurseryZoom', 'u_band', 'u_diskTint', 'u_bulgeTint',
       'u_armCount', 'u_ellipticity',
     ]);
 
     const nurseryBaseUniforms = [
       'u_viewProj', 'u_viewRel', 'u_model', 'u_dpr', 'u_u', 'u_tGyr', 'u_timeSec',
-      'u_zoom', 'u_nurseryZoom', 'u_aspectHeight',
+      'u_zoom', 'u_nurseryZoom', 'u_band', 'u_aspectHeight',
       'u_tCollapse', 'u_tIgnite', 'u_tGaps', 'u_tMature', 'u_isActiveNursery',
     ];
     const nurserySplatUniforms = [...nurseryBaseUniforms, 'u_mode'];
@@ -249,6 +266,32 @@ export class UniverseRenderer {
     this._bindAttr(0, this.galaxyData.sDiskArr, 4);
     this._bindAttr(1, this.galaxyData.sClumpArr, 4);
     this._bindAttr(2, this.galaxyData.sPropsArr, 4);
+
+    // 4b. Galaxy AGN Jets & Radio Lobes VAO (optional extra buffer)
+    this.hasGalJet = !!(
+      this.galaxyData.jetCount > 0 &&
+      this.galaxyData.jetPosArr &&
+      this.galaxyData.jetPropsArr
+    );
+    if (this.hasGalJet) {
+      this.galJetVAO = gl.createVertexArray();
+      gl.bindVertexArray(this.galJetVAO);
+      this._bindAttr(0, this.galaxyData.jetPosArr, 4);
+      this._bindAttr(1, this.galaxyData.jetPropsArr, 4);
+    }
+
+    // 4c. Galaxy Extended NFW Dark Matter Halo & Sub-halos VAO (optional extra buffer)
+    this.hasGalDm = !!(
+      this.galaxyData.dmCount > 0 &&
+      this.galaxyData.dmPosArr &&
+      this.galaxyData.dmPropsArr
+    );
+    if (this.hasGalDm) {
+      this.galDmVAO = gl.createVertexArray();
+      gl.bindVertexArray(this.galDmVAO);
+      this._bindAttr(0, this.galaxyData.dmPosArr, 4);
+      this._bindAttr(1, this.galaxyData.dmPropsArr, 4);
+    }
 
     // 5. Neighbor LOD Galaxy VAO
     this.lodVAO = gl.createVertexArray();
@@ -377,7 +420,7 @@ export class UniverseRenderer {
     return out;
   }
 
-  _setGalaxyUniforms(prog, u, galaxy, camera, state, zoom, nurseryZoom) {
+  _setGalaxyUniforms(prog, u, galaxy, camera, state, zoom, nurseryZoom, band) {
     const gl = this.gl;
     gl.useProgram(prog);
     gl.uniformMatrix4fv(u.u_viewProj, false, camera.viewProjRel);
@@ -388,6 +431,7 @@ export class UniverseRenderer {
     gl.uniform1f(u.u_tGyr, state.tGyr);
     gl.uniform1f(u.u_zoom, zoom);
     gl.uniform1f(u.u_nurseryZoom, nurseryZoom);
+    gl.uniform4fv(u.u_band, band);
     gl.uniform1f(u.u_aspectHeight, this.height);
 
     gl.uniform1f(u.u_armCount, galaxy.armCount);
@@ -400,7 +444,7 @@ export class UniverseRenderer {
     gl.uniform1f(u.u_agnStrength, galaxy.agnStrength);
   }
 
-  _setNurseryUniforms(prog, u, anchor, camera, state, zoom, nurseryZoom, elapsedSec, isActive) {
+  _setNurseryUniforms(prog, u, anchor, camera, state, zoom, nurseryZoom, elapsedSec, isActive, band) {
     const gl = this.gl;
     gl.useProgram(prog);
     gl.uniformMatrix4fv(u.u_viewProj, false, camera.viewProjRel);
@@ -412,6 +456,7 @@ export class UniverseRenderer {
     gl.uniform1f(u.u_timeSec, elapsedSec);
     gl.uniform1f(u.u_zoom, zoom);
     gl.uniform1f(u.u_nurseryZoom, nurseryZoom);
+    gl.uniform4fv(u.u_band, band);
     gl.uniform1f(u.u_aspectHeight, this.height);
     gl.uniform1f(u.u_tCollapse, anchor.tCollapse);
     gl.uniform1f(u.u_tIgnite, anchor.tIgnite);
@@ -420,10 +465,34 @@ export class UniverseRenderer {
     gl.uniform1f(u.u_isActiveNursery, isActive);
   }
 
-  render(camera, state, activeGalaxy, activeNursery, elapsedSec) {
+  render(camera, state, activeGalaxy, activeNursery, elapsedSec, bandWeights = DEFAULT_BAND, postParams = null) {
     const gl = this.gl;
     const zoom = camera.zoomFactor;
     const nurseryZoom = camera.nurseryZoomFactor;
+
+    // Safely extract and normalize telescope band weights [wOpt, wIR, wXR, wDM]
+    const bSrc = bandWeights || DEFAULT_BAND;
+    const rawOpt = Number.isFinite(bSrc[0]) ? Math.max(0, bSrc[0]) : 1;
+    const rawIR = Number.isFinite(bSrc[1]) ? Math.max(0, bSrc[1]) : 0;
+    const rawXR = Number.isFinite(bSrc[2]) ? Math.max(0, bSrc[2]) : 0;
+    const rawDM = Number.isFinite(bSrc[3]) ? Math.max(0, bSrc[3]) : 0;
+    const bSum = rawOpt + rawIR + rawXR + rawDM;
+    const band = this._bandBuf;
+    if (bSum > 1e-6) {
+      band[0] = rawOpt / bSum;
+      band[1] = rawIR / bSum;
+      band[2] = rawXR / bSum;
+      band[3] = rawDM / bSum;
+    } else {
+      band[0] = 1;
+      band[1] = 0;
+      band[2] = 0;
+      band[3] = 0;
+    }
+    const wOpt = band[0];
+    const wIR = band[1];
+    const wXR = band[2];
+    const wDM = band[3];
 
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -441,6 +510,8 @@ export class UniverseRenderer {
     gl.uniform1f(this.bgU.u_u, state.u);
     gl.uniform1f(this.bgU.u_timeSec, elapsedSec);
     gl.uniform1f(this.bgU.u_zoom, zoom);
+    gl.uniform1f(this.bgU.u_nurseryZoom, nurseryZoom);
+    gl.uniform4fv(this.bgU.u_band, band);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // Pass B: Volumetric cosmic web gas & UV reionization bubbles (additive)
@@ -455,6 +526,8 @@ export class UniverseRenderer {
     gl.uniform1f(this.gasU.u_aVis, state.aVis);
     gl.uniform1f(this.gasU.u_webGrowth, state.webGrowth);
     gl.uniform1f(this.gasU.u_zoom, zoom);
+    gl.uniform1f(this.gasU.u_nurseryZoom, nurseryZoom);
+    gl.uniform4fv(this.gasU.u_band, band);
     gl.uniform1f(this.gasU.u_aspectHeight, this.height);
     gl.drawArrays(gl.POINTS, 0, this.cosmicData.gasCount);
 
@@ -469,6 +542,8 @@ export class UniverseRenderer {
     gl.uniform1f(this.webU.u_aVis, state.aVis);
     gl.uniform1f(this.webU.u_webGrowth, state.webGrowth);
     gl.uniform1f(this.webU.u_zoom, zoom);
+    gl.uniform1f(this.webU.u_nurseryZoom, nurseryZoom);
+    gl.uniform4fv(this.webU.u_band, band);
     gl.uniform1f(this.webU.u_aspectHeight, this.height);
     gl.drawArrays(gl.POINTS, 0, this.cosmicData.particleCount);
 
@@ -480,9 +555,12 @@ export class UniverseRenderer {
       gl.uniformMatrix4fv(this.lodU.u_viewProj, false, camera.viewProj);
       gl.uniform3fv(this.lodU.u_camPos, camera.eye);
       gl.uniform1f(this.lodU.u_dpr, this.dpr);
+      gl.uniform1f(this.lodU.u_u, state.u);
       gl.uniform1f(this.lodU.u_tGyr, state.tGyr);
       gl.uniform1f(this.lodU.u_aspectHeight, this.height);
       gl.uniform1f(this.lodU.u_fade, lodFade);
+      gl.uniform1f(this.lodU.u_nurseryZoom, nurseryZoom);
+      gl.uniform4fv(this.lodU.u_band, band);
 
       for (const g of this.cosmicData.featuredGalaxies) {
         if (g.id === activeGalaxy.id && zoom > 0.22) continue;
@@ -497,8 +575,8 @@ export class UniverseRenderer {
       }
     }
 
-    // Pass E: High-resolution Active Single Galaxy (65k stars + 2.8k dust & nebulae)
-    if (zoom > 0.16 && state.u > 0.04) {
+    // Pass E: High-resolution Active Single Galaxy (65k stars + 2.8k dust & nebulae + AGN jets + DM halo)
+    if (zoom > 0.16 && (state.u > 0.04 || wDM > 0.05)) {
       const activePos = getGalaxyWorldPosition(activeGalaxy, state.aVis, state.webGrowth);
       const galScale = 0.56 * activeGalaxy.radiusScale;
       // Camera-relative Float64 subtraction eliminates float jitter deep inside spiral arms
@@ -513,30 +591,65 @@ export class UniverseRenderer {
         activeGalaxy.tilt[1]
       );
 
-      // E1: Absorptive Dark Dust Lanes (alpha blend behind additive stars)
-      if (state.tGyr > 1.75) {
+      // E1: Absorptive Dark Dust Lanes (alpha blend behind additive stars; Optical only)
+      if (state.tGyr > 1.75 && wOpt >= 0.01) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        this._setGalaxyUniforms(this.galDustProg, this.galDustU, activeGalaxy, camera, state, zoom, nurseryZoom);
+        this._setGalaxyUniforms(this.galDustProg, this.galDustU, activeGalaxy, camera, state, zoom, nurseryZoom, band);
         gl.uniform1f(this.galDustU.u_mode, 0.0);
         gl.bindVertexArray(this.galSplatVAO);
         gl.drawArrays(gl.POINTS, 0, this.galaxyData.splatCount);
       }
 
-      // E2: Volumetric H-alpha / Blue spiral gas / AGN glow (additive)
+      // E2: Volumetric H-alpha / Blue spiral gas / IR PAH dust / X-Ray corona / AGN glow (additive)
       gl.blendFunc(gl.ONE, gl.ONE);
-      this._setGalaxyUniforms(this.galSplatAddProg, this.galSplatAddU, activeGalaxy, camera, state, zoom, nurseryZoom);
+      this._setGalaxyUniforms(this.galSplatAddProg, this.galSplatAddU, activeGalaxy, camera, state, zoom, nurseryZoom, band);
       gl.uniform1f(this.galSplatAddU.u_mode, 1.0);
       gl.bindVertexArray(this.galSplatVAO);
       gl.drawArrays(gl.POINTS, 0, this.galaxyData.splatCount);
 
       // E3: 65,000 Galaxy Stars (additive)
-      this._setGalaxyUniforms(this.galStarProg, this.galStarU, activeGalaxy, camera, state, zoom, nurseryZoom);
+      this._setGalaxyUniforms(this.galStarProg, this.galStarU, activeGalaxy, camera, state, zoom, nurseryZoom, band);
       gl.bindVertexArray(this.galStarVAO);
       gl.drawArrays(gl.POINTS, 0, this.galaxyData.starCount);
+
+      // E4: Bipolar relativistic AGN jets, synchrotron radio lobes, bow-shock hotspots (additive)
+      if (this.hasGalJet && wXR > 0.004) {
+        gl.useProgram(this.galJetProg);
+        gl.bindVertexArray(this.galJetVAO);
+        gl.uniformMatrix4fv(this.galJetU.u_viewProj, false, camera.viewProjRel);
+        gl.uniformMatrix4fv(this.galJetU.u_model, false, this.modelMat);
+        gl.uniform3f(this.galJetU.u_camPos, 0.0, 0.0, 0.0);
+        gl.uniform1f(this.galJetU.u_dpr, this.dpr);
+        gl.uniform1f(this.galJetU.u_u, state.u);
+        gl.uniform1f(this.galJetU.u_tGyr, state.tGyr);
+        gl.uniform1f(this.galJetU.u_zoom, zoom);
+        gl.uniform1f(this.galJetU.u_nurseryZoom, nurseryZoom);
+        gl.uniform4fv(this.galJetU.u_band, band);
+        gl.uniform1f(this.galJetU.u_aspectHeight, this.height);
+        gl.uniform1f(this.galJetU.u_agnStrength, activeGalaxy.agnStrength);
+        gl.drawArrays(gl.POINTS, 0, this.galaxyData.jetCount);
+      }
+
+      // E5: Extended triaxial NFW dark matter halo + 16 orbiting sub-halo wells (additive)
+      if (this.hasGalDm && wDM > 0.004) {
+        gl.useProgram(this.galDmProg);
+        gl.bindVertexArray(this.galDmVAO);
+        gl.uniformMatrix4fv(this.galDmU.u_viewProj, false, camera.viewProjRel);
+        gl.uniformMatrix4fv(this.galDmU.u_model, false, this.modelMat);
+        gl.uniform3f(this.galDmU.u_camPos, 0.0, 0.0, 0.0);
+        gl.uniform1f(this.galDmU.u_dpr, this.dpr);
+        gl.uniform1f(this.galDmU.u_u, state.u);
+        gl.uniform1f(this.galDmU.u_tGyr, state.tGyr);
+        gl.uniform1f(this.galDmU.u_zoom, zoom);
+        gl.uniform1f(this.galDmU.u_nurseryZoom, nurseryZoom);
+        gl.uniform4fv(this.galDmU.u_band, band);
+        gl.uniform1f(this.galDmU.u_aspectHeight, this.height);
+        gl.drawArrays(gl.POINTS, 0, this.galaxyData.dmCount);
+      }
     }
 
     // Pass F: Star Nursery & Protoplanetary Disk System
-    if (zoom > 0.25 && state.u > 0.04 && this.nurseryData) {
+    if (zoom > 0.25 && (state.u > 0.04 || (state.u > 0.02 && wDM > 0.05)) && this.nurseryData) {
       // Subtle emissive H II outer clouds for non-selected spiral-arm nursery reticles
       if (nurseryZoom < 0.45 && this.nurseryData.anchors) {
         gl.blendFunc(gl.ONE, gl.ONE);
@@ -546,7 +659,7 @@ export class UniverseRenderer {
           this._buildNurseryModelMatrix(this.nurseryModelMat, anchor, activeGalaxy, state, camera.eye);
           this._setNurseryUniforms(
             this.nurserySplatAddProg, this.nurserySplatAddU,
-            anchor, camera, state, zoom, nurseryZoom, elapsedSec, 0.0
+            anchor, camera, state, zoom, nurseryZoom, elapsedSec, 0.0, band
           );
           gl.uniform1f(this.nurserySplatAddU.u_mode, 1.0);
           gl.drawArrays(gl.POINTS, 0, this.nurseryData.splatCount);
@@ -557,38 +670,41 @@ export class UniverseRenderer {
         this._buildNurseryModelMatrix(this.nurseryModelMat, activeNursery, activeGalaxy, state, camera.eye);
 
         // F1: Absorptive dark Bok-globule molecular dust pillars & disk midplane dust lane
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        this._setNurseryUniforms(
-          this.nurseryDustProg, this.nurseryDustU,
-          activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0
-        );
-        gl.uniform1f(this.nurseryDustU.u_mode, 0.0);
-        gl.bindVertexArray(this.nurserySplatVAO);
-        gl.drawArrays(gl.POINTS, 0, this.nurseryData.splatCount);
+        const dustExt = Math.max(0, 1.0 - wIR * 0.96 - wXR * 0.94 - wDM * 0.98);
+        if (dustExt >= 0.005) {
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          this._setNurseryUniforms(
+            this.nurseryDustProg, this.nurseryDustU,
+            activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0, band
+          );
+          gl.uniform1f(this.nurseryDustU.u_mode, 0.0);
+          gl.bindVertexArray(this.nurserySplatVAO);
+          gl.drawArrays(gl.POINTS, 0, this.nurseryData.splatCount);
+        }
 
-        // F2: Emissive H II outer clouds, warm pre-stellar core/disk haze, and star corona
+        // F2: Emissive H II outer clouds, warm pre-stellar core/disk haze, IR/XR glowing dust, and star corona
         gl.blendFunc(gl.ONE, gl.ONE);
         this._setNurseryUniforms(
           this.nurserySplatAddProg, this.nurserySplatAddU,
-          activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0
+          activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0, band
         );
         gl.uniform1f(this.nurserySplatAddU.u_mode, 1.0);
         gl.bindVertexArray(this.nurserySplatVAO);
         gl.drawArrays(gl.POINTS, 0, this.nurseryData.splatCount);
 
-        // F3: 42,000 Nursery Particles (disk, orbital rings, HH jets, outer cluster)
+        // F3: 42,000 Nursery Particles (disk, orbital rings, HH jets, outer cluster, DM stream)
         this._setNurseryUniforms(
           this.nurseryPartProg, this.nurseryPartU,
-          activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0
+          activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0, band
         );
         gl.bindVertexArray(this.nurseryPartVAO);
         gl.drawArrays(gl.POINTS, 0, this.nurseryData.particleCount);
 
         // F4: Central G-type star photosphere (additive) & 7 sunlit 3D planets (alpha-occluding)
-        if (nurseryZoom > 0.15 && state.tGyr > 8.65) {
+        if (nurseryZoom > 0.15 && state.tGyr > 8.65 && wDM <= 0.99) {
           this._setNurseryUniforms(
             this.nurseryPlanetProg, this.nurseryPlanetU,
-            activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0
+            activeNursery, camera, state, zoom, nurseryZoom, elapsedSec, 1.0, band
           );
           gl.bindVertexArray(this.nurseryPlanetVAO);
           // Index 0 = Sun photosphere (additive so it never punches a darker circle on its corona)
@@ -605,11 +721,14 @@ export class UniverseRenderer {
 
     // 2. Multi-Octave HDR Bloom Pyramid
     const galThresh = zoom > 0.5 ? 0.92 : 0.72;
-    const threshold = galThresh + (1.06 - galThresh) * nurseryZoom;
+    const defaultThreshold = galThresh + (1.06 - galThresh) * nurseryZoom;
     const galBloom = zoom > 0.5 ? 0.36 : 0.56;
-    const bloomStrength = galBloom + (0.27 - galBloom) * nurseryZoom;
+    const defaultBloomStrength = galBloom + (0.27 - galBloom) * nurseryZoom;
     const galExp = zoom > 0.5 ? 1.02 : 1.08;
-    const exposure = galExp + (1.00 - galExp) * nurseryZoom;
+    const defaultExposure = galExp + (1.00 - galExp) * nurseryZoom;
+    const threshold = postParams?.bloomThreshold ?? defaultThreshold;
+    const bloomStrength = postParams?.bloomStrength ?? defaultBloomStrength;
+    const exposure = postParams?.exposure ?? defaultExposure;
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.emptyVAO);
