@@ -269,6 +269,20 @@ export class OrbitZoomCamera {
     this.goalTarget[2] = pos[2];
   }
 
+  /**
+   * Shift current damped camera target in Float64 world space (e.g. to co-move
+   * in exact lockstep with a tracked galaxy or nursery while scrubbing cosmic time)
+   * without disturbing orbit angles, zoom distance, or spatial transition damping.
+   */
+  shiftTarget(dx, dy, dz) {
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      this.target[0] += dx;
+      this.target[1] += dy;
+      this.target[2] += dz;
+    }
+    return this;
+  }
+
   update(dt, autoDriftSpeed = 0, targetSnapBlend = null) {
     const damp = 1.0 - Math.exp(-dt * 6.5);
     const targetDamp =
