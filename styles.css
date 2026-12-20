@@ -154,6 +154,53 @@ body {
   opacity: 0.92;
 }
 
+/* Projected clickable star-nursery markers (warm rose-amber reticles) */
+.nursery-marker {
+  min-width: 24px;
+  min-height: 24px;
+  color: rgba(255, 226, 200, 0.94);
+}
+
+.nursery-marker:hover,
+.nursery-marker:focus-visible {
+  color: #fff5ec;
+}
+
+.nursery-marker:focus-visible .nursery-ring {
+  box-shadow: 0 0 0 2px rgba(255, 178, 138, 0.95), 0 0 12px rgba(255, 160, 122, 0.65);
+}
+
+.nursery-ring {
+  border-color: rgba(255, 178, 138, 0.68);
+}
+
+.nursery-ring::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 188, 148, 0.8), rgba(255, 188, 148, 0.8)) top center / 1px 3px no-repeat,
+    linear-gradient(rgba(255, 188, 148, 0.8), rgba(255, 188, 148, 0.8)) bottom center / 1px 3px no-repeat,
+    linear-gradient(rgba(255, 188, 148, 0.8), rgba(255, 188, 148, 0.8)) left center / 3px 1px no-repeat,
+    linear-gradient(rgba(255, 188, 148, 0.8), rgba(255, 188, 148, 0.8)) right center / 3px 1px no-repeat;
+}
+
+.nursery-ring::after {
+  background: rgba(255, 206, 152, 0.88);
+}
+
+.nursery-marker:hover .nursery-ring,
+.nursery-marker.is-selected .nursery-ring {
+  transform: scale(1.22);
+  border-color: rgba(255, 224, 196, 0.96);
+  box-shadow: 0 0 11px rgba(255, 160, 122, 0.62);
+}
+
+.nursery-marker .marker-name {
+  color: rgba(255, 226, 200, 0.94);
+}
+
 /* Fallback */
 .fallback-banner {
   position: fixed;
@@ -289,6 +336,58 @@ body {
   width: 15px;
   height: 15px;
   color: var(--accent);
+}
+
+/* 3-way segmented scale pill */
+.scale-pill-group {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  cursor: default;
+}
+
+.scale-pill-group:hover {
+  border-color: var(--glass-border);
+  background: var(--glass-bg);
+}
+
+.scale-pill-group:active {
+  transform: none;
+}
+
+.scale-pill-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  min-block-size: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.scale-pill-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.scale-pill-btn.is-active,
+.scale-pill-btn[aria-pressed="true"] {
+  color: #ffffff;
+  background: rgba(124, 196, 255, 0.18);
+  border-color: rgba(186, 222, 255, 0.38);
+}
+
+.scale-pill-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .scale-bar-wrap {
@@ -604,6 +703,12 @@ input[type="range"]#timeline-slider:focus-visible {
     right: 16px;
   }
 
+  .scale-pill-btn {
+    padding: 0 8px;
+    font-size: 10.5px;
+    min-block-size: 26px;
+  }
+
   .epoch-caption {
     font-size: 11.5px;
     display: -webkit-box;
@@ -635,5 +740,18 @@ input[type="range"]#timeline-slider:focus-visible {
   .scale-bar-line,
   input[type="range"]#timeline-slider::-webkit-slider-thumb {
     transition-duration: 0.01ms;
+  }
+
+  .scale-pill-btn,
+  .nursery-ring {
+    transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .glass-pill:active,
+  .galaxy-marker:hover .marker-ring,
+  .galaxy-marker.is-selected .marker-ring,
+  .nursery-marker:hover .nursery-ring,
+  .nursery-marker.is-selected .nursery-ring {
+    transform: none;
   }
 }

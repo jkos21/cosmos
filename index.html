@@ -12,11 +12,14 @@
       <canvas
         id="sim-canvas"
         role="img"
-        aria-label="Interactive 3D universe evolution simulator showing cosmic structure from the Big Bang to today, with seamless zoom into individual galaxies."
+        aria-label="Interactive 3D universe evolution simulator showing cosmic structure from the Big Bang to today, with seamless zoom into individual galaxies, star nurseries, and a forming solar system."
       ></canvas>
 
       <!-- Projected DOM markers for clickable galaxies in cosmic web view -->
       <div id="galaxy-markers" class="galaxy-markers" aria-label="Featured galaxies"></div>
+
+      <!-- Projected DOM markers for clickable star nurseries inside active galaxy -->
+      <div id="nursery-markers" class="galaxy-markers nursery-markers" aria-label="Star nurseries"></div>
 
       <!-- Subtle fallback message if WebGL2 is unavailable -->
       <div id="webgl-fallback" class="fallback-banner" hidden>
@@ -39,20 +42,13 @@
         </p>
       </header>
 
-      <!-- Top-right single scale toggle & dynamic physical scale bar -->
+      <!-- Top-right 3-way scale toggle & dynamic physical scale bar -->
       <aside class="hud-top-right">
-        <button id="zoom-toggle" class="glass-pill zoom-toggle" type="button">
-          <svg class="pill-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <circle cx="10" cy="10" r="2.2" fill="currentColor" />
-            <path
-              d="M10 4.2c3.2 0 5.8 2.6 5.8 5.8 0 1.8-.8 3.4-2.1 4.5M10 15.8c-3.2 0-5.8-2.6-5.8-5.8 0-1.8.8-3.4 2.1-4.5"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-            />
-          </svg>
-          <span id="zoom-toggle-label">Zoom to Galaxy</span>
-        </button>
+        <div id="scale-pill-group" class="glass-pill scale-pill-group" role="group" aria-label="Zoom scale">
+          <button id="zoom-tier-web" class="scale-pill-btn is-active" type="button" aria-pressed="true">Cosmic Web</button>
+          <button id="zoom-tier-galaxy" class="scale-pill-btn" type="button" aria-pressed="false">Galaxy</button>
+          <button id="zoom-tier-nursery" class="scale-pill-btn" type="button" aria-pressed="false">Solar Nursery</button>
+        </div>
 
         <div class="scale-bar-wrap" aria-hidden="true">
           <span id="scale-bar-label" class="scale-bar-label">50 Mpc</span>
