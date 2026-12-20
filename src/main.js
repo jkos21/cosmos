@@ -137,6 +137,8 @@ function init() {
   const audioIcon = document.getElementById('audio-icon');
   const speedToggle = document.getElementById('speed-toggle');
   const slider = document.getElementById('timeline-slider');
+  const timelineShell = document.querySelector('.timeline-shell');
+  const hudTopRight = document.querySelector('.hud-top-right');
   const ticksContainer = document.getElementById('timeline-ticks');
   const markersContainer = document.getElementById('galaxy-markers');
   const nurseryMarkersContainer = document.getElementById('nursery-markers');
@@ -164,10 +166,42 @@ function init() {
   let activeGalaxy = cosmicData.featuredGalaxies[0];
   let activeNursery = nurseryData.anchors[0];
 
-  // Reusable scratch vectors to avoid per-frame allocations
+  // Reusable scratch vectors & previous-frame anchor trackers to avoid per-frame allocations
   const tmpNurseryPos = [0, 0, 0];
   const tmpMarkerPos = [0, 0, 0];
   const tmpGoal = [0, 0, 0];
+  const tmpPrevAnchor = [0, 0, 0];
+  const tmpCurrAnchor = [0, 0, 0];
+  let prevCosmoState = null;
+  let prevTrackedGalaxy = null;
+  let prevTrackedNursery = null;
+  let prevWGal = 0;
+  let prevWNur = 0;
+
+  function evalTrackedTarget(cosmoState, galaxy, nursery, wGal, wNur, out) {
+    if (wGal <= 0) {
+      out[0] = 0;
+      out[1] = 0;
+      out[2] = 0;
+      return out;
+    }
+    const factor = cosmoState.webGrowth * 0.92;
+    const aVis = cosmoState.aVis;
+    const gx = (galaxy.qx + galaxy.dx * factor) * aVis;
+    const gy = (galaxy.qy + galaxy.dy * factor) * aVis;
+    const gz = (galaxy.qz + galaxy.dz * factor) * aVis;
+    if (wNur <= 0) {
+      out[0] = gx;
+      out[1] = gy;
+      out[2] = gz;
+      return out;
+    }
+    const nPos = getNurseryWorldPosition(nursery, galaxy, cosmoState, tmpNurseryPos);
+    out[0] = gx + (nPos[0] - gx) * wNur;
+    out[1] = gy + (nPos[1] - gy) * wNur;
+    out[2] = gz + (nPos[2] - gz) * wNur;
+    return out;
+  }
 
   // Simulation state
   let u = prefersReducedMotion ? 0.65 : 0.0;
@@ -272,9 +306,7 @@ function init() {
     btn.innerHTML = `<span class="tick-label">${knot.label}</span><span class="tick-time">${knot.shortTime}</span>`;
     btn.addEventListener('click', () => {
       u = knot.u;
-      if (camera.nurseryZoomFactor > 0.35) {
-        snapNextFrame = true;
-      }
+      snapNextFrame = true;
       syncSliderFromState();
       updateHUD(getCosmologyState(u));
     });
@@ -560,6 +592,43 @@ function init() {
     speedToggle.setAttribute('aria-label', `Playback speed ${s}x. Click to change.`);
   });
 
+  // Pointer orbit, two-finger pinch zoom & timeline scrubbing isolation
+  const pointers = new Map();
+  let lastPinchDist = null;
+
+  function clearCanvasPointers() {
+    for (const pid of pointers.keys()) {
+      try {
+        if (canvas.hasPointerCapture(pid)) {
+          canvas.releasePointerCapture(pid);
+        }
+      } catch {}
+    }
+    pointers.clear();
+    lastPinchDist = null;
+    isDragging = false;
+  }
+
+  function endScrubbing() {
+    isScrubbing = false;
+  }
+
+  for (const hudSurface of [timelineShell, hudTopRight]) {
+    if (!hudSurface) continue;
+    hudSurface.addEventListener('pointerdown', (e) => {
+      clearCanvasPointers();
+      e.stopPropagation();
+    });
+    hudSurface.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+    });
+  }
+
+  slider.addEventListener('pointerdown', () => {
+    isScrubbing = true;
+    clearCanvasPointers();
+  });
+
   slider.addEventListener('input', () => {
     isScrubbing = true;
     u = Math.max(0, Math.min(1, Number(slider.value) / 1000));
@@ -567,16 +636,28 @@ function init() {
     updateHUD(getCosmologyState(u));
   });
 
-  slider.addEventListener('change', () => {
-    isScrubbing = false;
+  slider.addEventListener('change', endScrubbing);
+  slider.addEventListener('blur', endScrubbing);
+  slider.addEventListener('lostpointercapture', endScrubbing);
+  window.addEventListener('pointerup', endScrubbing);
+  window.addEventListener('pointercancel', endScrubbing);
+  window.addEventListener('blur', () => {
+    clearCanvasPointers();
+    endScrubbing();
   });
 
-  // Pointer orbit & two-finger pinch zoom
-  const pointers = new Map();
-  let lastPinchDist = null;
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinchDist = null;
+    if (pointers.size === 0) isDragging = false;
+  }
 
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    if (isScrubbing) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       isDragging = true;
@@ -588,6 +669,10 @@ function init() {
 
   canvas.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
+    if (isScrubbing || (e.pointerType === 'mouse' && (e.buttons & 1) === 0)) {
+      endPointer(e);
+      return;
+    }
     const prev = pointers.get(e.pointerId);
     const dx = e.clientX - prev.x;
     const dy = e.clientY - prev.y;
@@ -605,14 +690,9 @@ function init() {
     }
   });
 
-  function endPointer(e) {
-    pointers.delete(e.pointerId);
-    if (pointers.size < 2) lastPinchDist = null;
-    if (pointers.size === 0) isDragging = false;
-  }
-
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('lostpointercapture', endPointer);
 
   canvas.addEventListener(
     'wheel',
@@ -778,28 +858,64 @@ function init() {
 
     const state = getCosmologyState(u);
 
-    // Track active galaxy or star nursery target smoothly across Cosmic Web -> Galaxy -> AU scales
-    if (targetTier === 'nursery' || camera.nurseryZoomFactor > 0.02) {
-      const gPos = getGalaxyWorldPosition(activeGalaxy, state.aVis, state.webGrowth);
-      const nPos = getNurseryWorldPosition(activeNursery, activeGalaxy, state, tmpNurseryPos);
-      const b =
-        targetTier === 'nursery'
-          ? 1.0
-          : smoothstep(0.02, 0.45, camera.nurseryZoomFactor);
-      tmpGoal[0] = gPos[0] + (nPos[0] - gPos[0]) * b;
-      tmpGoal[1] = gPos[1] + (nPos[1] - gPos[1]) * b;
-      tmpGoal[2] = gPos[2] + (nPos[2] - gPos[2]) * b;
-      camera.setGoalTarget(tmpGoal);
-    } else if (targetTier === 'galaxy' || camera.zoomFactor > 0.14) {
-      const gPos = getGalaxyWorldPosition(activeGalaxy, state.aVis, state.webGrowth);
-      camera.setGoalTarget(gPos);
-    } else {
-      camera.setGoalTarget([0, 0, 0]);
+    // Track active galaxy or star nursery target smoothly across Cosmic Web -> Galaxy -> AU scales,
+    // co-moving camera.target instantaneously with cosmic/galactic motion whenever u changes.
+    const wNur =
+      targetTier === 'nursery'
+        ? 1.0
+        : camera.nurseryZoomFactor > 0.02
+          ? smoothstep(0.02, 0.45, camera.nurseryZoomFactor)
+          : 0.0;
+    const wGal =
+      targetTier === 'nursery' ||
+      targetTier === 'galaxy' ||
+      camera.nurseryZoomFactor > 0.02 ||
+      camera.zoomFactor > 0.14
+        ? 1.0
+        : 0.0;
+
+    if (
+      prevCosmoState !== null &&
+      prevTrackedGalaxy === activeGalaxy &&
+      prevTrackedNursery === activeNursery &&
+      state.u !== prevCosmoState.u &&
+      (prevWGal > 0 || prevWNur > 0)
+    ) {
+      evalTrackedTarget(
+        prevCosmoState,
+        activeGalaxy,
+        activeNursery,
+        prevWGal,
+        prevWNur,
+        tmpPrevAnchor
+      );
+      evalTrackedTarget(
+        state,
+        activeGalaxy,
+        activeNursery,
+        prevWGal,
+        prevWNur,
+        tmpCurrAnchor
+      );
+      const coMoveScale = 1.0 - Math.max(0, Math.min(1, switchTransitionSec / 0.95));
+      const dx = (tmpCurrAnchor[0] - tmpPrevAnchor[0]) * coMoveScale;
+      const dy = (tmpCurrAnchor[1] - tmpPrevAnchor[1]) * coMoveScale;
+      const dz = (tmpCurrAnchor[2] - tmpPrevAnchor[2]) * coMoveScale;
+      if (typeof camera.shiftTarget === 'function') {
+        camera.shiftTarget(dx, dy, dz);
+      } else {
+        camera.target[0] += dx;
+        camera.target[1] += dy;
+        camera.target[2] += dz;
+      }
     }
 
-    // Subtle cinematic orbit drift unless user is dragging or prefers reduced motion
+    evalTrackedTarget(state, activeGalaxy, activeNursery, wGal, wNur, tmpGoal);
+    camera.setGoalTarget(tmpGoal);
+
+    // Subtle cinematic orbit drift unless user is dragging, scrubbing, or prefers reduced motion
     const autoDrift =
-      !isDragging && !prefersReducedMotion
+      !isDragging && !isScrubbing && !prefersReducedMotion
         ? camera.zoomTier === 'nursery'
           ? 0.028
           : camera.zoomFactor > 0.45
@@ -807,13 +923,23 @@ function init() {
             : 0.022
         : 0;
 
-    // Snap target dead-center at AU scale so scrubbing/tick jumps never drift off the rotating arm
+    // Snap target dead-center when scrubbing/jumping so timeline changes never lag behind co-moving anchors
     const targetSnapBlend =
-      camera.nurseryZoomFactor > 0.35 &&
-      (switchTransitionSec <= 0 || isScrubbing || snapNextFrame)
+      (camera.nurseryZoomFactor > 0.35 &&
+        (switchTransitionSec <= 0 || isScrubbing || snapNextFrame)) ||
+      (switchTransitionSec <= 0 &&
+        (isScrubbing || snapNextFrame) &&
+        Math.abs(wGal - prevWGal) < 1e-6 &&
+        Math.abs(wNur - prevWNur) < 1e-6 &&
+        (wGal > 0 || wNur > 0))
         ? 1.0
         : null;
     snapNextFrame = false;
+    prevCosmoState = state;
+    prevTrackedGalaxy = activeGalaxy;
+    prevTrackedNursery = activeNursery;
+    prevWGal = wGal;
+    prevWNur = wNur;
     camera.update(dt, autoDrift, targetSnapBlend);
 
     updateScaleButtonUI();
