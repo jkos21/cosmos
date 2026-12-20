@@ -4,8 +4,10 @@
 
 import {
   TIME_KNOTS,
+  WAVELENGTH_BANDS,
   getCosmologyState,
-  getNurseryCaption,
+  getHudCaption,
+  evalPostProcessParams,
   getNurseryStageLabel,
   formatCosmicTime,
   formatRedshift,
@@ -106,7 +108,13 @@ function init() {
   const epochNameEl = document.getElementById('epoch-name');
   const redshiftEl = document.getElementById('redshift-display');
   const tempEl = document.getElementById('temp-display');
+  const wavelengthEl = document.getElementById('wavelength-display');
+  const wavelengthToolbar = document.getElementById('wavelength-toolbar');
+  const bandButtons = wavelengthToolbar
+    ? [...wavelengthToolbar.querySelectorAll('.band-btn')]
+    : [];
   const captionEl = document.getElementById('epoch-caption');
+  const scalePillGroup = document.getElementById('scale-pill-group');
   const zoomTierWebBtn = document.getElementById('zoom-tier-web');
   const zoomTierGalaxyBtn = document.getElementById('zoom-tier-galaxy');
   const zoomTierNurseryBtn = document.getElementById('zoom-tier-nursery');
@@ -159,6 +167,85 @@ function init() {
   let isScrubbing = false;
   let lastFrameMs = performance.now();
   let lastZoomTierUi = null;
+  let activeBandIdx = 0;
+  const bandWeights = new Float32Array([1, 0, 0, 0]);
+  const targetBandWeights = new Float32Array([1, 0, 0, 0]);
+
+  // Modern Web Guidance roving-tabindex fallback ONLY when native focusgroup is unsupported
+  const useRovingTabindex =
+    Boolean(wavelengthToolbar) && !('focusGroup' in HTMLElement.prototype);
+  if (useRovingTabindex && bandButtons.length > 0) {
+    const initialBandId = WAVELENGTH_BANDS[activeBandIdx]?.id;
+    bandButtons.forEach((btn, i) => {
+      const isMatch = initialBandId ? btn.dataset.band === initialBandId : i === activeBandIdx;
+      btn.tabIndex = isMatch ? 0 : -1;
+    });
+
+    wavelengthToolbar.addEventListener('focusin', (e) => {
+      const focused = e.target.closest('.band-btn');
+      if (!focused || !wavelengthToolbar.contains(focused)) return;
+      for (const btn of bandButtons) {
+        btn.tabIndex = btn === focused ? 0 : -1;
+      }
+    });
+
+    wavelengthToolbar.addEventListener('keydown', (e) => {
+      const current = e.target.closest('.band-btn');
+      const curIdx = bandButtons.indexOf(current);
+      if (curIdx === -1) return;
+
+      const isRtl = getComputedStyle(wavelengthToolbar).direction === 'rtl';
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') {
+        nextIdx = (curIdx + (isRtl ? -1 : 1) + bandButtons.length) % bandButtons.length;
+      } else if (e.key === 'ArrowLeft') {
+        nextIdx = (curIdx + (isRtl ? 1 : -1) + bandButtons.length) % bandButtons.length;
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = bandButtons.length - 1;
+      } else {
+        return; // Leave Tab, Enter, Space untouched
+      }
+
+      e.preventDefault();
+      bandButtons[nextIdx].focus();
+    });
+  }
+
+  function setWavelengthBand(idx) {
+    const len = WAVELENGTH_BANDS.length;
+    const clampedIdx = Math.max(0, Math.min(len - 1, idx));
+    activeBandIdx = clampedIdx;
+    const band = WAVELENGTH_BANDS[activeBandIdx];
+
+    for (let i = 0; i < targetBandWeights.length; i++) {
+      targetBandWeights[i] = i === activeBandIdx ? 1.0 : 0.0;
+    }
+    if (prefersReducedMotion) {
+      bandWeights.set(targetBandWeights);
+    }
+
+    for (const btn of bandButtons) {
+      btn.setAttribute('aria-pressed', btn.dataset.band === band.id ? 'true' : 'false');
+    }
+
+    if (wavelengthEl) {
+      wavelengthEl.textContent = band.telemetry;
+      wavelengthEl.dataset.band = band.id;
+    }
+
+    updateHUD(getCosmologyState(u));
+  }
+
+  bandButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = WAVELENGTH_BANDS.findIndex((b) => b.id === btn.dataset.band);
+      if (idx !== -1) {
+        setWavelengthBand(idx);
+      }
+    });
+  });
 
   // Build clickable epoch tick marks
   const tickButtons = TIME_KNOTS.map((knot) => {
@@ -314,16 +401,14 @@ function init() {
     slider.setAttribute('aria-valuetext', `${state.epoch.name}, ${timeStr}`);
 
     const tier = camera.zoomTier;
+    captionEl.textContent = getHudCaption(state, tier, WAVELENGTH_BANDS[activeBandIdx].id);
     if (tier === 'nursery') {
-      captionEl.textContent = getNurseryCaption(state.tGyr, state.epoch);
       galaxyLabelEl.hidden = false;
       galaxyLabelEl.textContent = `${activeGalaxy.name} · ${activeNursery.name} · ${getNurseryStageLabel(state.tGyr)}`;
     } else if (tier === 'galaxy') {
-      captionEl.textContent = state.epoch.galaxyCaption;
       galaxyLabelEl.hidden = false;
       galaxyLabelEl.textContent = `${activeGalaxy.name} · ${activeGalaxy.type}`;
     } else {
-      captionEl.textContent = state.epoch.cosmicCaption;
       galaxyLabelEl.hidden = true;
     }
 
@@ -524,10 +609,29 @@ function init() {
   window.addEventListener('keydown', (e) => {
     if (e.target === slider) return;
     if (e.code === 'Space') {
+      if (
+        (wavelengthToolbar && wavelengthToolbar.contains(e.target)) ||
+        (scalePillGroup && scalePillGroup.contains(e.target))
+      ) {
+        return;
+      }
       e.preventDefault();
       if (!playing && u >= 0.998) u = 0;
       playing = !playing;
       syncPlayUI();
+    } else if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    } else if (e.key === 'w' || e.key === 'W') {
+      const len = WAVELENGTH_BANDS.length;
+      const next = e.shiftKey
+        ? (activeBandIdx - 1 + len) % len
+        : (activeBandIdx + 1) % len;
+      setWavelengthBand(next);
+    } else if (e.key >= '1' && e.key <= '4') {
+      const idx = Number(e.key) - 1;
+      if (idx < WAVELENGTH_BANDS.length) {
+        setWavelengthBand(idx);
+      }
     } else if (e.key === 'g' || e.key === 'G') {
       selectAndZoomGalaxy(activeGalaxy);
     } else if (e.key === 'n' || e.key === 'N') {
@@ -553,6 +657,7 @@ function init() {
   syncPlayUI();
   syncSliderFromState();
   updateScaleButtonUI();
+  setWavelengthBand(0);
 
   // Animation loop with visibility pausing
   function frame(nowMs) {
@@ -579,6 +684,23 @@ function init() {
 
     if (switchTransitionSec > 0) {
       switchTransitionSec = Math.max(0, switchTransitionSec - dt);
+    }
+
+    // Exponentially damp wavelength band weights and re-normalize to sum = 1.0
+    const bandDamp = prefersReducedMotion ? 1.0 : 1.0 - Math.exp(-dt * 7.5);
+    let weightSum = 0;
+    for (let i = 0; i < bandWeights.length; i++) {
+      bandWeights[i] += (targetBandWeights[i] - bandWeights[i]) * bandDamp;
+      weightSum += bandWeights[i];
+    }
+    if (weightSum > 1e-6) {
+      const invSum = 1.0 / weightSum;
+      for (let i = 0; i < bandWeights.length; i++) {
+        bandWeights[i] *= invSum;
+      }
+    } else {
+      bandWeights.fill(0);
+      bandWeights[activeBandIdx] = 1.0;
     }
 
     const state = getCosmologyState(u);
@@ -626,7 +748,12 @@ function init() {
     updateGalaxyMarkers(state);
     updateNurseryMarkers(state);
     const animSec = prefersReducedMotion ? 0 : elapsedSec;
-    renderer.render(camera, state, activeGalaxy, activeNursery, animSec);
+    const postParams = evalPostProcessParams(
+      bandWeights,
+      camera.zoomFactor,
+      camera.nurseryZoomFactor
+    );
+    renderer.render(camera, state, activeGalaxy, activeNursery, animSec, bandWeights, postParams);
   }
 
   requestAnimationFrame(frame);
