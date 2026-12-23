@@ -1,5 +1,5 @@
 /**
- * Zero-asset, physics-driven procedural Web Audio synthesizer for space-demo.
+ * Zero-asset, physics-driven procedural Web Audio synthesizer for cosmos.
  *
  * Maps ΛCDM cosmology, multi-scale spatial zoom (Mpc -> kpc -> pc -> AU),
  * multi-wavelength filter bands (Optical / Infrared / X-Ray / Dark Matter),
@@ -488,7 +488,7 @@ export function computeAudioTargets(params, out = null) {
 }
 
 /**
- * Lazy, race-safe, click-free procedural Web Audio engine for space-demo.
+ * Lazy, race-safe, click-free procedural Web Audio engine for cosmos.
  */
 export class CosmicAudioEngine {
   constructor({ reducedMotion = false } = {}) {

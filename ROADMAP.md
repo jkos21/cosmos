@@ -1,6 +1,6 @@
-# Cosmos Simulator (`space-demo`) — Roadmap
+# Cosmos Simulator — Roadmap
 
-> **Live Target:** `https://space.kosterman.com` (static edge hosting via AWS S3 + CloudFront + ACM + Route 53).
+> **Live Target:** `https://cosmos.kosterman.com` (static edge hosting via AWS S3 + CloudFront + ACM + Route 53).
 > **Architecture & Contracts:** See [`AGENTS.md`](./AGENTS.md) for module ownership, GLSL/VBO contract locking, and local verification commands.
 
 ## Guiding Principles
@@ -20,7 +20,7 @@
   - Added root `LICENSE` (`MIT`), `favicon.svg`, `README.md`, captured WebGL2 preview screenshot (`docs/preview.png`), `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, and `.github/dependabot.yml`.
 - [ ] **0.3 AWS Edge Cutover & Public Visibility Flip**
   - Populate GitHub Actions secrets (`AWS_DEPLOY_ROLE_ARN`, `AWS_S3_BUCKET`, `AWS_CLOUDFRONT_DISTRIBUTION_ID`) once the shared `kosterman.com` static edge foundation is live.
-  - Verify `https://space.kosterman.com` renders cleanly with expected security headers and cache behavior, then flip repository visibility from `PRIVATE` to `PUBLIC` and enable native GitHub Secret Scanning & Push Protection.
+  - Verify `https://cosmos.kosterman.com` renders cleanly with expected security headers and cache behavior, then flip repository visibility from `PRIVATE` to `PUBLIC` and enable native GitHub Secret Scanning & Push Protection.
 
 ---
 

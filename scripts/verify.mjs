@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency smoke, contract, CSP, GLSL, and physics verification script
- * for space-demo (Node 22+ stdlib only).
+ * for cosmos (Node 22+ stdlib only).
  */
 
 import assert from 'node:assert/strict';
@@ -278,7 +278,7 @@ async function main() {
     console.error(`\n${failures.length} verification check(s) failed.`);
     process.exit(1);
   }
-  console.log('\nAll space-demo smoke verification checks passed.');
+  console.log('\nAll cosmos smoke verification checks passed.');
 }
 
 main().catch((err) => {

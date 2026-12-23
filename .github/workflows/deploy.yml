@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: space-demo-deploy
+  group: cosmos-deploy
   cancel-in-progress: false
 
 jobs:
@@ -57,7 +57,7 @@ jobs:
         if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
         run: |
           set -euo pipefail
-          PREFIX="${AWS_S3_PREFIX:-space-demo}"
+          PREFIX="${AWS_S3_PREFIX:-cosmos}"
           PREFIX="${PREFIX#/}"
           PREFIX="${PREFIX%/}"
           DEST="s3://${AWS_S3_BUCKET}/${PREFIX}"

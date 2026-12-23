@@ -1,14 +1,14 @@
 {
-  "name": "space-demo",
+  "name": "cosmos",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "description": "Interactive multi-scale universe evolution simulator from Big Bang to present day",
-  "homepage": "https://space.kosterman.com",
+  "homepage": "https://cosmos.kosterman.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jkos21/space-demo.git"
+    "url": "https://github.com/jkos21/cosmos.git"
   },
   "scripts": {
     "start": "python3 scripts/dev-server.py",

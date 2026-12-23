@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Worktree-aware zero-dependency HTTP dev server for space-demo."""
+"""Worktree-aware zero-dependency HTTP dev server for cosmos."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ WORKTREE_START_PORT = 8124
 MAX_AUTO_PORT = 8199
 
 
-class SpaceDemoHTTPServer(http.server.ThreadingHTTPServer):
+class CosmosHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = False
 
 
@@ -49,15 +49,15 @@ def create_server(
     explicit_port: int | None,
     serve_dir: str,
     is_linked_worktree: bool,
-) -> SpaceDemoHTTPServer:
+) -> CosmosHTTPServer:
     handler_class = functools.partial(NoCacheRequestHandler, directory=serve_dir)
 
     if explicit_port is not None:
         try:
-            return SpaceDemoHTTPServer((bind_host, explicit_port), handler_class)
+            return CosmosHTTPServer((bind_host, explicit_port), handler_class)
         except OSError as exc:
             print(
-                f"[space-demo] Failed to bind {bind_host}:{explicit_port}: {exc}",
+                f"[cosmos] Failed to bind {bind_host}:{explicit_port}: {exc}",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -65,10 +65,10 @@ def create_server(
     start_port = WORKTREE_START_PORT if is_linked_worktree else ROOT_START_PORT
     for port in range(start_port, MAX_AUTO_PORT + 1):
         try:
-            server = SpaceDemoHTTPServer((bind_host, port), handler_class)
+            server = CosmosHTTPServer((bind_host, port), handler_class)
             if not is_linked_worktree and port != ROOT_START_PORT:
                 print(
-                    f"[space-demo] Port {ROOT_START_PORT} busy; falling back to {port}",
+                    f"[cosmos] Port {ROOT_START_PORT} busy; falling back to {port}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -77,13 +77,13 @@ def create_server(
             if exc.errno == errno.EADDRINUSE:
                 continue
             print(
-                f"[space-demo] Failed to bind {bind_host}:{port}: {exc}",
+                f"[cosmos] Failed to bind {bind_host}:{port}: {exc}",
                 file=sys.stderr,
             )
             sys.exit(1)
 
     print(
-        f"[space-demo] No free port found in range {start_port}-{MAX_AUTO_PORT} on {bind_host}",
+        f"[cosmos] No free port found in range {start_port}-{MAX_AUTO_PORT} on {bind_host}",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -91,7 +91,7 @@ def create_server(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Worktree-aware zero-dependency HTTP dev server for space-demo."
+        description="Worktree-aware zero-dependency HTTP dev server for cosmos."
     )
     parser.add_argument(
         "port",
@@ -130,14 +130,14 @@ def main(argv: list[str] | None = None) -> int:
                 explicit_port = int(env_port)
             except ValueError:
                 print(
-                    f"[space-demo] Invalid PORT environment variable: {env_port!r}",
+                    f"[cosmos] Invalid PORT environment variable: {env_port!r}",
                     file=sys.stderr,
                 )
                 return 1
 
     if explicit_port is not None and not (0 <= explicit_port <= 65535):
         print(
-            f"[space-demo] Port out of range (0-65535): {explicit_port}",
+            f"[cosmos] Port out of range (0-65535): {explicit_port}",
             file=sys.stderr,
         )
         return 1
@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     serve_dir = os.path.abspath(args.serve_dir)
     if not os.path.isdir(serve_dir):
         print(
-            f"[space-demo] Directory does not exist or is not a directory: {serve_dir}",
+            f"[cosmos] Directory does not exist or is not a directory: {serve_dir}",
             file=sys.stderr,
         )
         return 1
@@ -160,11 +160,11 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
     print(
-        f"[space-demo] branch={branch} worktree={worktree_label} dir={serve_dir}",
+        f"[cosmos] branch={branch} worktree={worktree_label} dir={serve_dir}",
         flush=True,
     )
     print(
-        f"[space-demo] Serving http://{bound_host}:{bound_port}/ (Cache-Control: no-store)",
+        f"[cosmos] Serving http://{bound_host}:{bound_port}/ (Cache-Control: no-store)",
         flush=True,
     )
 

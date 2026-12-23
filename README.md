@@ -2,7 +2,7 @@
 
 Zero-dependency **WebGL2** interactive universe evolution simulator spanning **13.8 billion years** — from primordial Big Bang plasma through the Cosmic Web, individual galaxies, and a collapsing solar nursery forming a 7-planet system.
 
-**Live Demo:** [https://space.kosterman.com](https://space.kosterman.com) *(coming online with static edge hosting rollout)*
+**Live Demo:** [https://cosmos.kosterman.com](https://cosmos.kosterman.com)
 
 ![Cosmos interactive WebGL2 simulation showing the Cosmic Web epoch with telemetry HUD, wavelength filter, and timeline scrubber](./docs/preview.png)
 
@@ -64,7 +64,7 @@ Open `http://127.0.0.1:8123/` in any WebGL2-capable browser.
 
 ## Security & Privacy
 
-`space-demo` is **100% static client-side** with zero external API calls, analytics, fonts, or cookies — designed to run cleanly under a strict `default-src 'self'` Content Security Policy.
+`cosmos` is **100% static client-side** with zero external API calls, analytics, fonts, or cookies — designed to run cleanly under a strict `default-src 'self'` Content Security Policy.
 
 ## License
 

@@ -1,4 +1,4 @@
-# Space Demo — Agent Instructions
+# Cosmos — Agent Instructions
 
 ## 1. Architecture & Roadmap Pillars
 Zero-dependency vanilla ES modules + WebGL2 universe evolution simulator, aligned with [ROADMAP.md](./ROADMAP.md):
