@@ -1,4 +1,8 @@
-# Cosmos Simulator — Roadmap
+# Cosmos Simulator (`space-demo`) — Roadmap
+
+> **Visibility Track:** Currently `PRIVATE` $\rightarrow$ Promote to **`PUBLIC`** once Phase 0 & Public Launch tasks below complete.
+> **Target Domain:** `https://space.kosterman.com` via AWS S3 + CloudFront + ACM + Route 53.
+> **Org Governance:** Follow organization public hosting standards and module/shader ownership rules in [`AGENTS.md`](./AGENTS.md).
 
 ## Guiding Principles
 - **GPU-first determinism**: Keep particle evolution, morphology, and effects evaluated in stateless WebGL2 shaders so scrubbing anywhere along the timeline stays instant and smooth at 60+ FPS with zero dependencies.
@@ -7,7 +11,28 @@
 
 ---
 
-## Next Up
+## Phase 0: Repo Hygiene, AWS Hosting & Public Launch (`space.kosterman.com`)
+
+Execute these operational readiness tasks before (or alongside) the next simulation feature milestone:
+
+- [ ] **0.1 Working Tree & Hygiene Audit**
+  - Review and reconcile uncommitted edits in `AGENTS.md` (`git diff AGENTS.md`), ensure `.gitignore` covers `.DS_Store`, `.worktrees/`, and local artifacts, and run `gitleaks detect --source . -v` across git history.
+  - Note: Local prototype `universe-simulator` is being retired per workspace archive notes; confirm no unique presets/docs from it are needed before it is archived.
+- [ ] **0.2 Zero-Build Static Packaging & Smoke CI**
+  - Because `space-demo` uses zero-dependency native ES Modules + GLSL `#version 300 es`, add a lightweight verification script (syntax/import check + static asset manifest check, or headless WebGL/shader lint) wired into `.github/workflows/ci.yml`.
+  - Add root `LICENSE` (`MIT`) and enrich `README.md` with controls, astrophysical epoch overview, screenshot/GIF, and live `https://space.kosterman.com` link.
+- [ ] **0.3 Keyless AWS OIDC Deploy & Public Promotion**
+  - Add `.github/workflows/deploy.yml` syncing static web files (`index.html`, `styles.css`, `src/**`, excluding `scripts/`, `.agents/`, `AGENTS.md`, `ROADMAP.md`) to the S3 static origin (`/space-demo/`) with strict `default-src 'self'` CloudFront CSP headers and `/index.html` invalidation.
+  - Flip repository to `PUBLIC` once `https://space.kosterman.com` is live:
+    ```bash
+    gh repo edit jkos21/space-demo --visibility public --accept-visibility-change-consequences \
+      --description "Zero-dependency WebGL2 multi-scale universe evolution simulator from Big Bang to present day" \
+      --homepage "https://space.kosterman.com"
+    ```
+
+---
+
+## Next Up (Simulation Milestones)
 
 ### 1. Third Zoom Tier: Star Nursery → Solar System Formation (`kpc` → `pc` → `AU`)
 Extend the continuous logarithmic zoom one level deeper from a galaxy's trailing spiral arm into an active H II molecular cloud nursery:
