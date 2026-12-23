@@ -1,0 +1,79 @@
+name: Deploy Static Site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: space-demo-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify & deploy to S3 + CloudFront
+    runs-on: ubuntu-latest
+    env:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+      AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+      AWS_S3_PREFIX: ${{ secrets.AWS_S3_PREFIX }}
+      AWS_CLOUDFRONT_DISTRIBUTION_ID: ${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run zero-dependency smoke verification
+        run: npm test
+
+      - name: Notice when AWS deploy secrets are not yet configured
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN == '' || env.AWS_S3_BUCKET == '' || env.AWS_CLOUDFRONT_DISTRIBUTION_ID == '' }}
+        run: |
+          echo "::notice::Skipping AWS deployment because one or more required secrets (AWS_DEPLOY_ROLE_ARN, AWS_S3_BUCKET, AWS_CLOUDFRONT_DISTRIBUTION_ID) are not configured yet."
+
+      - name: Stage static runtime bundle
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        run: |
+          rm -rf _site && mkdir -p _site
+          cp index.html styles.css favicon.svg _site/
+          cp -R src _site/src
+
+      - name: Configure AWS credentials via GitHub OIDC
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Sync static assets to private S3 origin
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        run: |
+          set -euo pipefail
+          PREFIX="${AWS_S3_PREFIX:-space-demo}"
+          PREFIX="${PREFIX#/}"
+          PREFIX="${PREFIX%/}"
+          DEST="s3://${AWS_S3_BUCKET}/${PREFIX}"
+
+          aws s3 sync _site/ "${DEST}/" \
+            --delete \
+            --exclude "index.html" \
+            --cache-control "public, max-age=3600"
+
+          aws s3 cp _site/index.html "${DEST}/index.html" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "public, max-age=0, must-revalidate"
+
+      - name: Invalidate CloudFront edge cache
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${AWS_CLOUDFRONT_DISTRIBUTION_ID}" \
+            --paths "/*"

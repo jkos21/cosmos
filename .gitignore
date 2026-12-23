@@ -7,10 +7,18 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Node / tooling / logs
+# Node / tooling / logs / build artifacts
 node_modules/
 npm-debug.log*
 *.log
+dist/
+build/
+_site/
+coverage/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
 
 # Local env files
 .env
