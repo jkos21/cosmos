@@ -18,9 +18,9 @@
 - [x] **0.2 Zero-Build Smoke Verification, MIT License & Documentation**
   - Added zero-dependency smoke verification (`npm test` → `scripts/verify.mjs`) covering static asset/CSP gates, DOM ID contracts, JS syntax checks, GLSL `#version 300 es` lint, and deterministic physics/buffer/audio invariants.
   - Added root `LICENSE` (`MIT`), `favicon.svg`, `README.md`, captured WebGL2 preview screenshot (`docs/preview.png`), `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, and `.github/dependabot.yml`.
-- [ ] **0.3 AWS Edge Cutover & Public Visibility Flip**
-  - Populate GitHub Actions secrets (`AWS_DEPLOY_ROLE_ARN`, `AWS_S3_BUCKET`, `AWS_CLOUDFRONT_DISTRIBUTION_ID`) once the shared `kosterman.com` static edge foundation is live.
-  - Verify `https://cosmos.kosterman.com` renders cleanly with expected security headers and cache behavior, then flip repository visibility from `PRIVATE` to `PUBLIC` and enable native GitHub Secret Scanning & Push Protection.
+- [x] **0.3 AWS Edge Cutover & Public Visibility Flip**
+  - Configured GitHub Actions OIDC deploy secrets (`AWS_DEPLOY_ROLE_ARN`, `AWS_S3_BUCKET`, `AWS_S3_PREFIX`, `AWS_CLOUDFRONT_DISTRIBUTION_ID`) for the shared `kosterman.com` static edge foundation.
+  - Verified `https://cosmos.kosterman.com` live with expected security headers and cache behavior, flipped repository visibility from `PRIVATE` to `PUBLIC`, and enabled native GitHub Secret Scanning & Push Protection.
 
 ---
 
