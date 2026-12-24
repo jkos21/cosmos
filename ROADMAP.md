@@ -1,6 +1,6 @@
 # Cosmos Simulator — Roadmap
 
-> **Live Target:** `https://cosmos.kosterman.com` (static CDN hosting; infrastructure is managed in a private repository).
+> **Live Target:** `https://cosmos.kosterman.com` (static CDN hosting).
 > **Architecture & Contracts:** See [`AGENTS.md`](./AGENTS.md) for module ownership, GLSL/VBO contract locking, and local verification commands.
 
 ## Guiding Principles

@@ -33,5 +33,5 @@ Zero-dependency vanilla ES modules + WebGL2 universe evolution simulator, aligne
 ## 3. Deployment & Secrets Policy
 - Pushes to `main` run `.github/workflows/deploy.yml`, which executes `npm test` and performs a keyless OIDC static deploy.
 - Deploy configuration lives strictly in GitHub Actions secrets.
-- **Never commit AWS account IDs, role ARNs, bucket names or prefixes, CloudFront distribution IDs, response-header policy names or IDs, or Route 53 zone IDs** in repository files, commit messages, or PR text. Infrastructure definitions live in a private repository.
+- **Never commit AWS account IDs, role ARNs, bucket names or prefixes, CloudFront distribution IDs, response-header policy names or IDs, or Route 53 zone IDs** in repository files, commit messages, or PR text.
 - **Do not rename or transfer this repository** — the OIDC trust policy is pinned to the current repository.
