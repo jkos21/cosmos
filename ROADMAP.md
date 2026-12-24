@@ -1,6 +1,6 @@
 # Cosmos Simulator — Roadmap
 
-> **Live Target:** `https://cosmos.kosterman.com` (static edge hosting via AWS S3 + CloudFront + ACM + Route 53).
+> **Live Target:** `https://cosmos.kosterman.com` (static CDN hosting; infrastructure is managed in a private repository).
 > **Architecture & Contracts:** See [`AGENTS.md`](./AGENTS.md) for module ownership, GLSL/VBO contract locking, and local verification commands.
 
 ## Guiding Principles
@@ -19,7 +19,7 @@
   - Added zero-dependency smoke verification (`npm test` → `scripts/verify.mjs`) covering static asset/CSP gates, DOM ID contracts, JS syntax checks, GLSL `#version 300 es` lint, and deterministic physics/buffer/audio invariants.
   - Added root `LICENSE` (`MIT`), `favicon.svg`, `README.md`, captured WebGL2 preview screenshot (`docs/preview.png`), `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, and `.github/dependabot.yml`.
 - [x] **0.3 AWS Edge Cutover & Public Visibility Flip**
-  - Configured GitHub Actions OIDC deploy secrets (`AWS_DEPLOY_ROLE_ARN`, `AWS_S3_BUCKET`, `AWS_S3_PREFIX`, `AWS_CLOUDFRONT_DISTRIBUTION_ID`) for the shared `kosterman.com` static edge foundation.
+  - Configured keyless GitHub Actions OIDC deployment; all deploy identifiers live only in GitHub Actions secrets.
   - Verified `https://cosmos.kosterman.com` live with expected security headers and cache behavior, flipped repository visibility from `PRIVATE` to `PUBLIC`, and enabled native GitHub Secret Scanning & Push Protection.
 
 ---

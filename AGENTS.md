@@ -29,3 +29,9 @@ Zero-dependency vanilla ES modules + WebGL2 universe evolution simulator, aligne
 - **GLSL / VBO Contract Locking**: Lock exported signatures, VBO attribute layouts/strides, GLSL `#version 300 es` uniform names/types, and DOM IDs before parallel dispatch. Sequence overlapping edits to `src/shaders.js` or `src/renderer.js` rather than editing them concurrently across worktrees.
 - **Strict Zero-API Static CSP**: Keep all assets, modules, fonts, and icons self-hosted with zero external `http://` or `https://` runtime requests.
 - **Ports & Browser Verification**: Serve `main` on `8123` and `.worktrees/<slug>` branches on `8124+` (`npm start`). Verify `npm test`, zero WebGL2 shader compile/link errors, zero console errors, smooth timeline scrubbing, and zoom transitions before completion.
+
+## 3. Deployment & Secrets Policy
+- Pushes to `main` run `.github/workflows/deploy.yml`, which executes `npm test` and performs a keyless OIDC static deploy.
+- Deploy configuration lives strictly in GitHub Actions secrets.
+- **Never commit AWS account IDs, role ARNs, bucket names or prefixes, CloudFront distribution IDs, response-header policy names or IDs, or Route 53 zone IDs** in repository files, commit messages, or PR text. Infrastructure definitions live in a private repository.
+- **Do not rename or transfer this repository** — the OIDC trust policy is pinned to the current repository.

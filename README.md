@@ -68,4 +68,4 @@ Open `http://127.0.0.1:8123/` in any WebGL2-capable browser.
 
 ## License
 
-Released under the [MIT License](./LICENSE).
+MIT License — see [LICENSE](LICENSE). © 2026 James Kosterman.
