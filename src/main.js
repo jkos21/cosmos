@@ -20,6 +20,7 @@ import { generateNurserySystem, getNurseryWorldPosition } from './nursery-sim.js
 import { NURSERY_DIST, OrbitZoomCamera } from './camera.js';
 import { UniverseRenderer } from './renderer.js';
 import { CosmicAudioEngine } from './audio.js';
+import { pingFeature } from './featurePing.js';
 
 const BASE_TIMELINE_RATE = 1.0 / 38.0; // Full Big Bang -> Today traversal in ~38s at 1×
 const SPEEDS = [0.5, 1, 2];
@@ -261,11 +262,15 @@ function init() {
     });
   }
 
-  function setWavelengthBand(idx) {
+  function setWavelengthBand(idx, { track = true } = {}) {
     const len = WAVELENGTH_BANDS.length;
     const clampedIdx = Math.max(0, Math.min(len - 1, idx));
     activeBandIdx = clampedIdx;
     const band = WAVELENGTH_BANDS[activeBandIdx];
+
+    if (track) {
+      pingFeature('wavelength-filter');
+    }
 
     for (let i = 0; i < targetBandWeights.length; i++) {
       targetBandWeights[i] = i === activeBandIdx ? 1.0 : 0.0;
@@ -345,6 +350,7 @@ function init() {
   });
 
   function selectAndZoomGalaxy(galaxy) {
+    pingFeature('scale-galaxy');
     activeGalaxy = galaxy;
     targetTier = 'galaxy';
     switchTransitionSec = 0.95;
@@ -356,6 +362,7 @@ function init() {
   }
 
   function selectAndZoomNursery(anchor) {
+    pingFeature('scale-nursery');
     activeNursery = anchor;
     targetTier = 'nursery';
     switchTransitionSec = 0.95;
@@ -413,6 +420,10 @@ function init() {
   function updateScaleButtonUI() {
     const tier = camera.zoomTier;
     if (lastZoomTierUi === tier) return;
+    if (lastZoomTierUi !== null) {
+      if (tier === 'galaxy') pingFeature('scale-galaxy');
+      else if (tier === 'nursery') pingFeature('scale-nursery');
+    }
     lastZoomTierUi = tier;
     const states = [
       [zoomTierWebBtn, tier === 'cosmic'],
@@ -441,6 +452,9 @@ function init() {
 
   async function toggleAudio() {
     const active = await audio.toggle();
+    if (active) {
+      pingFeature('soundscape-audio');
+    }
     syncAudioUI(active);
   }
 
@@ -779,7 +793,7 @@ function init() {
   syncPlayUI();
   syncSliderFromState();
   updateScaleButtonUI();
-  setWavelengthBand(0);
+  setWavelengthBand(0, { track: false });
 
   // Reusable audio parameter payload & previous frame trackers (zero per-frame allocations)
   let prevLogDist = camera.logDist;

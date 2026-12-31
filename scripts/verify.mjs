@@ -274,6 +274,57 @@ async function main() {
     }
   });
 
+  // 7. Cookieless /_feature/* ping helper contract
+  await checkAsync('featurePing emits deduplicated low-priority GET pings and suppresses errors', async () => {
+    const { pingFeature, resetSeenFeaturesForTests } = await import('../src/featurePing.js');
+    resetSeenFeaturesForTests();
+
+    const calls = [];
+    const mockFetch = (url, opts) => {
+      calls.push({ url, opts });
+      return Promise.resolve({ ok: true });
+    };
+
+    const slugs = ['scale-galaxy', 'scale-nursery', 'wavelength-filter', 'soundscape-audio'];
+    for (const slug of slugs) {
+      assert.equal(pingFeature(slug, mockFetch), true, `Expected first ping for ${slug} to fire`);
+      assert.equal(pingFeature(slug, mockFetch), false, `Expected duplicate ping for ${slug} to be ignored`);
+    }
+    assert.equal(calls.length, slugs.length, `Expected ${slugs.length} fetch calls, got ${calls.length}`);
+
+    for (let i = 0; i < slugs.length; i++) {
+      assert.equal(calls[i].url, `/_feature/${slugs[i]}`);
+      assert.deepEqual(calls[i].opts, {
+        method: 'GET',
+        keepalive: true,
+        cache: 'no-store',
+        priority: 'low',
+      });
+    }
+
+    for (const bad of ['', 'UPPER', '../etc/passwd', '-leading-dash', 'a/b', 'a'.repeat(65)]) {
+      assert.equal(pingFeature(bad, mockFetch), false, `Expected invalid slug "${bad}" to be rejected`);
+    }
+    assert.equal(calls.length, slugs.length, 'Invalid slugs must not trigger fetch');
+
+    resetSeenFeaturesForTests();
+    assert.equal(
+      pingFeature('scale-galaxy', () => {
+        throw new Error('sync failure');
+      }),
+      false,
+      'Synchronous fetch errors must be caught and return false'
+    );
+    resetSeenFeaturesForTests();
+    assert.equal(
+      pingFeature('scale-galaxy', () => Promise.reject(new Error('async failure'))),
+      true,
+      'Async fetch rejections must be suppressed without throwing'
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    resetSeenFeaturesForTests();
+  });
+
   if (failures.length > 0) {
     console.error(`\n${failures.length} verification check(s) failed.`);
     process.exit(1);
