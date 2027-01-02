@@ -54,12 +54,15 @@ jobs:
           aws-region: us-east-1
 
       - name: Upload static assets
-        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        if: ${{ env.AWS_DEPLOY_ROLE_ARN != '' && env.AWS_S3_BUCKET != '' && env.AWS_S3_PREFIX != '' && env.AWS_CLOUDFRONT_DISTRIBUTION_ID != '' }}
         run: |
           set -euo pipefail
-          PREFIX="${AWS_S3_PREFIX:-cosmos}"
-          PREFIX="${PREFIX#/}"
+          PREFIX="${AWS_S3_PREFIX#/}"
           PREFIX="${PREFIX%/}"
+          if [ -z "${PREFIX}" ]; then
+            echo "::error::AWS_S3_PREFIX must not be empty after trimming slashes."
+            exit 1
+          fi
           DEST="s3://${AWS_S3_BUCKET}/${PREFIX}"
 
           aws s3 sync _site/ "${DEST}/" \

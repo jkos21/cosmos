@@ -76,6 +76,8 @@ Open `http://127.0.0.1:8123/` in any WebGL2-capable browser.
 
 > **Domain Expertise & Verification Note:** I am not an expert in either mathematics or physics, and the cosmological, astrophysical, and procedural formulas, integrators, and algorithms shown or used in this project have not been independently verified by domain experts. Treat these simulations and equations as interactive educational explorations rather than authoritative scientific or engineering references.
 
+See [Architecture & Engineering Notes](https://kosterman.com/architecture.html) for the portfolio-wide cloud, security, and agentic engineering blueprint.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE). © 2026 James Kosterman.
