@@ -66,6 +66,16 @@ Open `http://127.0.0.1:8123/` in any WebGL2-capable browser.
 
 `cosmos` is **100% static client-side** with zero external API calls, analytics, fonts, or cookies — designed to run cleanly under a strict `default-src 'self'` Content Security Policy.
 
+## Agentic Development & Verification Note
+
+**Cosmos** is built through **human-directed agentic software engineering**:
+
+- **Planner/Executor Orchestration:** Frontier planning models pair with fast execution agents under human product direction, visual/interactive review, and repository-level governance ([`AGENTS.md`](./AGENTS.md) and [`ROADMAP.md`](./ROADMAP.md)).
+- **Spec- & Contract-First Isolation:** VBO attribute strides, GLSL `#version 300 es` shader uniforms, exported module signatures, and DOM IDs are locked upfront across vanilla ES modules so multi-tier rendering, cosmology, and procedural Web Audio tracks can evolve safely inside isolated Git worktrees.
+- **Automated Verification & Hygiene Gates:** Every change runs through the zero-dependency `scripts/verify.mjs` suite (validating strict CSP compliance, DOM ID contracts, JS syntax, GLSL structural lint, monotonic $\Lambda\text{CDM}$ cosmology, finite simulation/audio buffers, and feature-ping invariants) alongside headless WebGL2 browser verification.
+
+> **Domain Expertise & Verification Note:** I am not an expert in either mathematics or physics, and the cosmological, astrophysical, and procedural formulas, integrators, and algorithms shown or used in this project have not been independently verified by domain experts. Treat these simulations and equations as interactive educational explorations rather than authoritative scientific or engineering references.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE). © 2026 James Kosterman.
